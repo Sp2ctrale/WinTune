@@ -20,6 +20,10 @@ use crate::mouse_keyboard::{
     apply_mouse_keyboard, restore_mouse_keyboard, InputApi, MkBackupStore, MkOptions, MkReport,
     SettingId,
 };
+use crate::region_formats::{
+    apply_region_formats, restore_region_formats, RegionApi, RegionId, RfBackupStore, RfOptions,
+    RfReport,
+};
 use crate::startup::{
     apply_startup, now_filetime, restore_startup, StartupBackupStore, StartupOptions,
 };
@@ -91,6 +95,16 @@ pub(super) struct VeOutcome {
     pub(super) restored: bool,
 }
 
+/// Result of a region formats job, with the snapshot store after it.
+pub(super) struct RfOutcome {
+    /// The English report (History) and the issues it was written from
+    /// (translated for the toast).
+    pub(super) report: RfReport,
+    pub(super) store: RfBackupStore,
+    /// True for "restore", false for "apply".
+    pub(super) restored: bool,
+}
+
 pub(super) enum RunningJob {
     Apply(BackgroundJob<StoreOutcome>),
     Rollback(BackgroundJob<StoreOutcome>),
@@ -130,6 +144,12 @@ pub(super) enum RunningJob {
         job: BackgroundJob<VeOutcome>,
         restore: bool,
     },
+    /// A region formats job: apply the pending values, or restore
+    /// originals.
+    RegionFormats {
+        job: BackgroundJob<RfOutcome>,
+        restore: bool,
+    },
 }
 
 impl RunningJob {
@@ -144,6 +164,7 @@ impl RunningJob {
             RunningJob::Environment { job, .. } => job.title(),
             RunningJob::MouseKeyboard { job, .. } => job.title(),
             RunningJob::VisualEffects { job, .. } => job.title(),
+            RunningJob::RegionFormats { job, .. } => job.title(),
         }
     }
 
@@ -165,6 +186,8 @@ impl RunningJob {
             RunningJob::MouseKeyboard { .. } => "job.apply_mouse_keyboard",
             RunningJob::VisualEffects { restore: true, .. } => "job.restore_visual_effects",
             RunningJob::VisualEffects { .. } => "job.apply_visual_effects",
+            RunningJob::RegionFormats { restore: true, .. } => "job.restore_region_formats",
+            RunningJob::RegionFormats { .. } => "job.apply_region_formats",
         }
     }
 
@@ -186,6 +209,8 @@ impl RunningJob {
             "job.restore_mouse_keyboard" => "job.name.restore_mouse_keyboard",
             "job.apply_visual_effects" => "job.name.apply_visual_effects",
             "job.restore_visual_effects" => "job.name.restore_visual_effects",
+            "job.apply_region_formats" => "job.name.apply_region_formats",
+            "job.restore_region_formats" => "job.name.restore_region_formats",
             _ => "job.name.apply_tweaks",
         }
     }
@@ -215,6 +240,8 @@ impl RunningJob {
             RunningJob::MouseKeyboard { .. } => Some(("Mouse & keyboard", "Apply")),
             RunningJob::VisualEffects { restore: true, .. } => Some(("Visual effects", "Restore")),
             RunningJob::VisualEffects { .. } => Some(("Visual effects", "Apply")),
+            RunningJob::RegionFormats { restore: true, .. } => Some(("Region formats", "Restore")),
+            RunningJob::RegionFormats { .. } => Some(("Region formats", "Apply")),
             RunningJob::BuildPak(_) => None,
         }
     }
@@ -230,6 +257,7 @@ impl RunningJob {
             RunningJob::Environment { job, .. } => job.progress(),
             RunningJob::MouseKeyboard { job, .. } => job.progress(),
             RunningJob::VisualEffects { job, .. } => job.progress(),
+            RunningJob::RegionFormats { job, .. } => job.progress(),
         }
     }
 }
@@ -633,6 +661,11 @@ impl WinTuneApp {
                 JobPoll::Finished(outcome) => Finished::VisualEffects(outcome),
                 JobPoll::Panicked(msg) => Finished::Panicked(msg),
             },
+            RunningJob::RegionFormats { job, .. } => match job.poll() {
+                JobPoll::Running => return,
+                JobPoll::Finished(outcome) => Finished::RegionFormats(outcome),
+                JobPoll::Panicked(msg) => Finished::Panicked(msg),
+            },
         };
         let title = job.title().to_string();
         let title_text = self.tr.t(job.name_key());
@@ -682,6 +715,7 @@ impl WinTuneApp {
             Finished::Environment(outcome) => self.finish_env_job(outcome),
             Finished::MouseKeyboard(outcome) => self.finish_mk_job(outcome),
             Finished::VisualEffects(outcome) => self.finish_ve_job(outcome),
+            Finished::RegionFormats(outcome) => self.finish_rf_job(outcome),
             Finished::Panicked(msg) => {
                 if let Some((module, action)) = history_label {
                     // It may have written part of its changes: keep a trace.
@@ -703,6 +737,7 @@ impl WinTuneApp {
                 self.reload_env_store();
                 self.reload_mk_store();
                 self.reload_ve_store();
+                self.reload_rf_store();
             }
         }
         // Any job may have changed the menu (or the snapshots behind it).
@@ -711,6 +746,7 @@ impl WinTuneApp {
         self.request_env_scan();
         self.request_mk_scan();
         self.request_ve_scan();
+        self.request_rf_scan();
     }
 
     /// Why an environment change cannot start: the unreadable snapshot store
@@ -1192,6 +1228,141 @@ impl WinTuneApp {
         self.record_history("Visual effects", action, &report);
     }
 
+    /// Why a region formats change cannot start: the unreadable snapshot
+    /// store (which the next save would overwrite). Shown as the toast and as
+    /// the hover of the disabled Apply button.
+    pub(super) fn rf_blocked_reason(&self) -> Option<String> {
+        self.rf_store_error.as_ref().map(|e| {
+            let detail = messages::load_error(self.tr, e);
+            self.tr.t_args("tweaks.blocked", &[&detail])
+        })
+    }
+
+    /// Writes the pending values in one background job, without asking
+    /// first: nothing here can lock the user out, and History undoes it
+    /// (spec 5.5). Refused while a pending value breaks a rule.
+    pub(super) fn start_rf_apply(&mut self, ctx: &egui::Context) {
+        if self.refuse_if_busy() {
+            return;
+        }
+        if let Some(reason) = self.rf_blocked_reason() {
+            self.notify(ToastKind::Error, reason);
+            return;
+        }
+        if self.rf_any_invalid() {
+            let text = self.tr.t("rf.apply_blocked_invalid");
+            self.notify(ToastKind::Error, text);
+            return;
+        }
+        let changes = self.rf_changes();
+        if changes.is_empty() {
+            return;
+        }
+        self.spawn_rf_job(
+            ctx,
+            false,
+            "Applying region formats",
+            move |api, store, opts| apply_region_formats(api, store, &changes, opts),
+        );
+    }
+
+    /// Puts the given formats (`RegionId::key` strings) back to their saved
+    /// originals. Only an unreadable store stops it here: the engine refuses
+    /// a wrong account itself, before any call.
+    pub(super) fn start_rf_restore(&mut self, ctx: &egui::Context, ids: Vec<String>) {
+        if self.refuse_if_busy() {
+            return;
+        }
+        if let Some(reason) = self.rf_blocked_reason() {
+            self.notify(ToastKind::Error, reason);
+            return;
+        }
+        self.spawn_rf_job(
+            ctx,
+            true,
+            "Restoring region formats",
+            move |api, store, opts| restore_region_formats(api, store, &ids, opts),
+        );
+    }
+
+    /// Runs `run` on the job's worker thread: every GET and SET, the account
+    /// check, the store save, the `.reg` and the broadcast happen there,
+    /// never on the UI thread. The job gets the store as last loaded or as
+    /// the previous job left it.
+    fn spawn_rf_job(
+        &mut self,
+        ctx: &egui::Context,
+        restored: bool,
+        title: &'static str,
+        run: impl FnOnce(&dyn RegionApi, &mut RfBackupStore, &RfOptions) -> RfReport + Send + 'static,
+    ) {
+        let env = self.env.clone();
+        let mut store = self.rf_store.clone();
+        let user = self.env.user_label.clone();
+        let job = BackgroundJob::spawn(title, repaint(ctx), move |sink| {
+            let progress = |done: usize, total: usize, label: &str| sink.report(done, total, label);
+            let reg_source = (env.mk_reg_source)();
+            let opts = RfOptions {
+                user,
+                store_path: env.rf_store_path.clone(),
+                reg_backup_dir: env.reg_backup_dir.clone(),
+                reg_source: &reg_source,
+                account: &*env.input_account,
+                notify: &*env.notify_intl,
+                progress: &progress,
+            };
+            let report = run(&*env.region, &mut store, &opts);
+            RfOutcome {
+                report,
+                store,
+                restored,
+            }
+        });
+        self.job = Some(RunningJob::RegionFormats {
+            job,
+            restore: restored,
+        });
+    }
+
+    fn finish_rf_job(&mut self, outcome: RfOutcome) {
+        self.rf_store = outcome.store;
+        let RfReport { report, issues } = outcome.report;
+        // A clean apply did everything asked. After a refused or partial one
+        // the values stay, so Apply can be tried again; the next scan drops
+        // those the live values already match.
+        if !outcome.restored && report.errors.is_empty() {
+            self.rf_pending.clear();
+            self.rf_custom_open.clear();
+        }
+        // A value for a restored format was picked over the value the
+        // restore replaced: kept, Apply would undo the restore.
+        if outcome.restored {
+            for key in &report.succeeded {
+                if let Some(id) = RegionId::from_key(key) {
+                    self.rf_pending.remove(&id);
+                }
+            }
+        }
+        // The toast shows the issues in the UI language; History keeps the
+        // English lines.
+        let tr = self.tr;
+        let shown = OperationReport {
+            succeeded: report.succeeded.clone(),
+            removed: report.removed.clone(),
+            errors: issues.iter().map(|i| messages::rf_issue(tr, i)).collect(),
+            warnings: report.warnings.clone(),
+            reg_backup_file: report.reg_backup_file.clone(),
+        };
+        let kind = if outcome.restored {
+            ReportKind::RestoredRegionFormats
+        } else {
+            ReportKind::AppliedRegionFormats
+        };
+        self.show_report(kind, &shown);
+        let action = if outcome.restored { "Restore" } else { "Apply" };
+        self.record_history("Region formats", action, &report);
+    }
+
     fn finish_startup_job(&mut self, outcome: StartupOutcome) {
         self.startup_store = outcome.store;
         // A clean apply did everything asked. After a refused or partial
@@ -1240,6 +1411,7 @@ enum Finished {
     Environment(EnvOutcome),
     MouseKeyboard(MkOutcome),
     VisualEffects(VeOutcome),
+    RegionFormats(RfOutcome),
     Panicked(String),
 }
 
@@ -2731,6 +2903,321 @@ mod tests {
         assert!(app.last_notice().contains("failed unexpectedly"));
     }
 
+    fn scanned_rf_app(fx: &TempIcons, ctx: &egui::Context) -> WinTuneApp {
+        let mut app = fx.app(ctx);
+        app.request_rf_scan();
+        run_until_rf_scanned(&mut app, ctx);
+        assert!(app.rf_scan.as_ref().is_some_and(|s| s.account_ok()));
+        app
+    }
+
+    #[test]
+    fn a_region_apply_sets_broadcasts_logs_and_clears_pending() {
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+
+        app.start_rf_apply(&ctx);
+        assert!(app.pending_confirm.is_none(), "no confirmation");
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(fx.fake_region().value(ShortDate), "yyyy-MM-dd");
+        assert_eq!(fx.intl_broadcasts(), 1);
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Region formats", "Apply")
+        );
+        assert!(last.errors.is_empty(), "{:?}", last.errors);
+        assert!(app.rf_pending.is_empty());
+        assert!(app.rf_store.has_backup("TEST\\user", "short_date"));
+        let files = reg_files(&app);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0].to_string_lossy().ends_with("-region-formats.reg"));
+        assert!(
+            app.last_notice().starts_with("1 format(s) applied"),
+            "{}",
+            app.last_notice()
+        );
+    }
+
+    #[test]
+    fn a_region_apply_with_nothing_pending_starts_nothing() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.start_rf_apply(&ctx);
+        assert!(!app.is_busy());
+        assert_eq!(fx.fake_region().sets(), []);
+        assert_eq!(fx.intl_broadcasts(), 0);
+    }
+
+    #[test]
+    fn a_clean_apply_closes_custom_fields() {
+        use crate::region_formats::RegionId::LongTime;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.open_rf_custom(LongTime);
+        app.set_rf_wanted(LongTime, "HH'h'mm".into());
+        assert!(!app.rf_any_invalid());
+
+        app.start_rf_apply(&ctx);
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(fx.fake_region().value(LongTime), "HH'h'mm");
+        assert!(app.rf_custom_open.is_empty(), "{:?}", app.rf_custom_open);
+        assert!(app.rf_pending.is_empty());
+    }
+
+    #[test]
+    fn an_invalid_choice_blocks_apply_with_the_red_reason() {
+        use crate::region_formats::RegionId::{DecimalSymbol, ShortDate};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        app.set_rf_wanted(DecimalSymbol, "5".into());
+        let calls = fx.fake_region().calls().len();
+
+        app.start_rf_apply(&ctx);
+
+        assert!(!app.is_busy());
+        assert_eq!(app.last_notice(), app.tr.t("rf.apply_blocked_invalid"));
+        assert_eq!(
+            fx.fake_region().calls().len(),
+            calls,
+            "the backend was called"
+        );
+        assert!(reg_files(&app).is_empty(), ".reg written");
+        assert_eq!(app.rf_pending.len(), 2, "the choices are kept");
+    }
+
+    #[test]
+    fn a_partial_region_apply_keeps_the_choice_and_translates_the_toast() {
+        use crate::region_formats::RegionId::{ListSeparator, ShortDate};
+        use crate::region_formats::RfFailure;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_language("fr");
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        app.set_rf_wanted(ListSeparator, ",".into());
+        fx.fake_region().fail_set(ListSeparator);
+
+        app.start_rf_apply(&ctx);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+        run_until_rf_scanned(&mut app, &ctx);
+
+        assert_eq!(fx.fake_region().value(ShortDate), "yyyy-MM-dd");
+        assert_eq!(fx.fake_region().value(ListSeparator), ";");
+        assert_eq!(
+            app.rf_pending.get(&ListSeparator).map(String::as_str),
+            Some(",")
+        );
+        assert!(!app.rf_pending.contains_key(&ShortDate), "applied");
+        let refused = RfFailure::SetFailed {
+            id: ListSeparator,
+            code: 5,
+        };
+        let french = crate::i18n::messages::rf_failure(app.tr, &refused);
+        let english = crate::i18n::messages::rf_failure(crate::i18n::Tr::english(), &refused);
+        assert_ne!(french, english);
+        assert!(app.last_notice().contains(&french), "{}", app.last_notice());
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Region formats", "Apply")
+        );
+        assert_eq!(
+            last.errors,
+            ["list_separator: Windows refused the change (error 5)"]
+        );
+        assert_eq!(fx.intl_broadcasts(), 1, "one SET succeeded");
+    }
+
+    #[test]
+    fn a_region_restore_drops_the_pending_choice_of_what_it_restored() {
+        use crate::region_formats::RegionId::{CurrencySymbol, ListSeparator, ShortDate};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        app.set_rf_wanted(ListSeparator, ",".into());
+        app.start_rf_apply(&ctx);
+        run_until_idle(&mut app, &ctx);
+        run_until_rf_scanned(&mut app, &ctx);
+        assert_eq!(fx.fake_region().value(ShortDate), "yyyy-MM-dd");
+
+        // New choices for the restored format, and for another one.
+        app.set_rf_wanted(ShortDate, "d/M/yyyy".into());
+        app.set_rf_wanted(CurrencySymbol, "$".into());
+        app.start_rf_restore(&ctx, vec!["short_date".into()]);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(fx.fake_region().value(ShortDate), "dd/MM/yyyy");
+        assert_eq!(fx.fake_region().value(ListSeparator), ",");
+        assert_eq!(
+            app.rf_pending,
+            std::collections::BTreeMap::from([(CurrencySymbol, "$".to_string())])
+        );
+        assert!(!app.rf_store.has_backup("TEST\\user", "short_date"));
+        assert_eq!(fx.intl_broadcasts(), 2);
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Region formats", "Restore")
+        );
+        assert!(last.errors.is_empty(), "{:?}", last.errors);
+        assert_eq!(reg_files(&app).len(), 1, "no .reg for a restore");
+        assert!(
+            app.last_notice().starts_with("1 format(s) restored"),
+            "{}",
+            app.last_notice()
+        );
+    }
+
+    #[test]
+    fn an_unreadable_region_store_blocks_apply_and_restore() {
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        assert_eq!(app.rf_pending_count(), 1);
+        app.rf_store_error = Some(corrupt("region-formats-backups.json", "bad json"));
+        assert!(app.rf_blocked_reason().is_some());
+        let calls = fx.fake_region().calls().len();
+
+        app.start_rf_apply(&ctx);
+        assert!(!app.is_busy());
+        assert!(
+            app.last_notice().starts_with("Changes are blocked"),
+            "{}",
+            app.last_notice()
+        );
+
+        app.notify(ToastKind::Info, "marker");
+        app.start_rf_restore(&ctx, vec!["short_date".into()]);
+        assert!(!app.is_busy());
+        assert!(
+            app.last_notice().starts_with("Changes are blocked"),
+            "{}",
+            app.last_notice()
+        );
+        assert_eq!(
+            fx.fake_region().calls().len(),
+            calls,
+            "the backend was called"
+        );
+        assert_eq!(fx.fake_region().value(ShortDate), "dd/MM/yyyy");
+        assert!(!app.env.rf_store_path.exists(), "store written");
+        assert!(reg_files(&app).is_empty(), ".reg written");
+        assert_eq!(fx.intl_broadcasts(), 0);
+
+        // The same apply runs once the store is readable again.
+        app.rf_store_error = None;
+        app.start_rf_apply(&ctx);
+        assert!(app.is_busy());
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(fx.fake_region().value(ShortDate), "yyyy-MM-dd");
+    }
+
+    #[test]
+    fn a_region_job_starts_from_the_store_the_last_job_left() {
+        use crate::region_formats::RegionId::{ListSeparator, ShortDate};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        app.start_rf_apply(&ctx);
+        run_until_idle(&mut app, &ctx);
+        run_until_rf_scanned(&mut app, &ctx);
+        app.set_rf_wanted(ListSeparator, ",".into());
+        app.start_rf_apply(&ctx);
+        run_until_idle(&mut app, &ctx);
+
+        // The second apply kept the first one's snapshot, on disk too.
+        let on_disk = crate::region_formats::load_rf_store(&app.env.rf_store_path).unwrap();
+        assert_eq!(on_disk, app.rf_store);
+        for key in ["short_date", "list_separator"] {
+            assert!(on_disk.has_backup("TEST\\user", key), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_region_restore_from_history_as_the_wrong_account_is_refused() {
+        use crate::region_formats::AccountCheck;
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        app.start_rf_apply(&ctx);
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(fx.fake_region().value(ShortDate), "yyyy-MM-dd");
+        fx.set_account(AccountCheck::Different {
+            process: "PC\\Admin".into(),
+            session: "PC\\Ana".into(),
+        });
+        let sets = fx.fake_region().sets().len();
+
+        app.start_rf_restore(&ctx, vec!["short_date".into()]);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(fx.fake_region().value(ShortDate), "yyyy-MM-dd");
+        assert_eq!(fx.fake_region().sets().len(), sets, "a SET was made");
+        assert_eq!(fx.intl_broadcasts(), 1, "only the apply announced");
+        assert!(app.rf_store.has_backup("TEST\\user", "short_date"));
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Region formats", "Restore")
+        );
+        assert!(
+            last.errors.iter().any(|e| e.contains("runs as PC\\Admin")),
+            "{:?}",
+            last.errors
+        );
+    }
+
+    #[test]
+    fn a_panicking_region_job_is_logged_and_reloads_the_store() {
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.rf_store_error = Some(corrupt("region-formats-backups.json", "sentinel"));
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        let calls = fx.fake_region().calls().len();
+        app.job = Some(RunningJob::RegionFormats {
+            job: BackgroundJob::spawn(
+                "Applying region formats",
+                || {},
+                |_| -> RfOutcome { panic!("boom") },
+            ),
+            restore: false,
+        });
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(app.rf_store_error, None);
+        // The values may have changed: they are read again.
+        run_until_rf_scanned(&mut app, &ctx);
+        assert!(fx.fake_region().calls().len() > calls, "no rescan");
+        assert_eq!(app.rf_pending_count(), 1);
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Region formats", "Apply")
+        );
+        assert!(app.last_notice().contains("failed unexpectedly"));
+    }
+
     #[test]
     fn every_job_title_key_exists_in_english() {
         let tr = crate::i18n::Tr::english();
@@ -2766,6 +3253,10 @@ mod tests {
             "job.restore_visual_effects",
             "job.name.apply_visual_effects",
             "job.name.restore_visual_effects",
+            "job.apply_region_formats",
+            "job.restore_region_formats",
+            "job.name.apply_region_formats",
+            "job.name.restore_region_formats",
         ] {
             assert_ne!(tr.t(key), key);
         }

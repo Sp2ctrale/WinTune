@@ -118,24 +118,53 @@ pub fn check_restore(value: &str) -> Option<RfRule> {
 /// `UnbalancedQuote` when the scan ends inside a run.
 pub(crate) fn unquoted_letters(picture: &str) -> Result<String, RfRule> {
     let mut letters = String::new();
-    let mut in_run = false;
-    let mut chars = picture.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\'' {
-            if chars.peek() == Some(&'\'') {
-                chars.next();
-            } else {
-                in_run = !in_run;
-            }
-        } else if !in_run && c.is_ascii_alphabetic() {
+    let in_run = scan_unquoted(picture, |_, c| {
+        if c.is_ascii_alphabetic() {
             letters.push(c);
         }
-    }
+        true
+    });
     if in_run {
         Err(RfRule::UnbalancedQuote)
     } else {
         Ok(letters)
     }
+}
+
+/// The first pattern of a time picture list: the text before the first `;`
+/// outside a quoted run, or the whole picture when it has none (spec 5.2,
+/// pre-flight ruling P14).
+pub fn first_pattern(picture: &str) -> &str {
+    let mut end = picture.len();
+    scan_unquoted(picture, |i, c| {
+        if c == ';' {
+            end = i;
+            return false;
+        }
+        true
+    });
+    &picture[..end]
+}
+
+/// Walks `picture` with the quote scan, calling `visit(byte index, char)`
+/// for every character outside a quoted run (the quotes themselves are not
+/// visited) until it returns false. Returns whether the walk ended inside a
+/// run.
+fn scan_unquoted(picture: &str, mut visit: impl FnMut(usize, char) -> bool) -> bool {
+    let mut in_run = false;
+    let mut chars = picture.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\'' {
+            if chars.peek().map(|&(_, next)| next) == Some('\'') {
+                chars.next();
+            } else {
+                in_run = !in_run;
+            }
+        } else if !in_run && !visit(i, c) {
+            break;
+        }
+    }
+    in_run
 }
 
 #[cfg(test)]
@@ -225,6 +254,15 @@ mod tests {
             Ok("ddddddMMMMyyyy".into())
         );
         assert_eq!(unquoted_letters("dd 'x"), Err(RfRule::UnbalancedQuote));
+    }
+
+    #[test]
+    fn the_first_pattern_ends_at_the_first_unquoted_semicolon() {
+        assert_eq!(first_pattern("h:mm tt;H:mm"), "h:mm tt");
+        assert_eq!(first_pattern("HH:mm"), "HH:mm");
+        assert_eq!(first_pattern("HH';'mm;H:mm"), "HH';'mm");
+        assert_eq!(first_pattern("HH'';mm"), "HH''");
+        assert_eq!(first_pattern(";H:mm"), "");
     }
 
     #[test]

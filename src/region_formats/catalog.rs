@@ -393,7 +393,7 @@ mod tests {
             (RfSection::Numbers, 8),
             (RfSection::Currency, 6),
         ] {
-            expected.extend(std::iter::repeat(section).take(n));
+            expected.extend(std::iter::repeat_n(section, n));
         }
         assert_eq!(sections.to_vec(), expected);
         assert!(RegionId::ALL.windows(2).all(|w| w[0] < w[1]));

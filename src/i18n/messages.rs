@@ -11,6 +11,10 @@ use crate::mouse_keyboard::{
     MkFailure, MkIssue, MkProblem, Section, SettingId, SettingValue, WHEEL_PAGESCROLL,
 };
 use crate::persist::LoadError;
+use crate::region_formats::{
+    currency_negative_sample, currency_positive_sample, negative_number_sample, symbol_text,
+    RegionId, RfControl, RfFailure, RfIssue, RfProblem, RfRule, RfSection,
+};
 use crate::startup::{Source, StartupLock, StartupState};
 use crate::tweaks::{CustomReason, TweakGroup};
 use crate::visual_effects::{EffectId, VeFailure, VeIssue, VeProblem, VeSection};
@@ -446,6 +450,205 @@ pub fn ve_companions(tr: Tr, n: usize, titles: &[String]) -> String {
     tr.t_args(key, &[&n, &titles.join(", ")])
 }
 
+/// The title of a region format.
+pub fn rf_title(tr: Tr, id: RegionId) -> String {
+    use RegionId::*;
+    tr.t(match id {
+        ShortDate => "rf.title.short_date",
+        LongDate => "rf.title.long_date",
+        FirstDayOfWeek => "rf.title.first_day_of_week",
+        FirstWeekOfYear => "rf.title.first_week_of_year",
+        LongTime => "rf.title.long_time",
+        ShortTime => "rf.title.short_time",
+        AmSymbol => "rf.title.am_symbol",
+        PmSymbol => "rf.title.pm_symbol",
+        DecimalSymbol => "rf.title.decimal_symbol",
+        GroupingSymbol => "rf.title.grouping_symbol",
+        DigitGrouping => "rf.title.digit_grouping",
+        DecimalDigits => "rf.title.decimal_digits",
+        LeadingZero => "rf.title.leading_zero",
+        NegativeNumberFormat => "rf.title.negative_number_format",
+        ListSeparator => "rf.title.list_separator",
+        Measurement => "rf.title.measurement",
+        CurrencySymbol => "rf.title.currency_symbol",
+        CurrencyPositiveFormat => "rf.title.currency_positive_format",
+        CurrencyNegativeFormat => "rf.title.currency_negative_format",
+        CurrencyDecimalDigits => "rf.title.currency_decimal_digits",
+        CurrencyDecimalSymbol => "rf.title.currency_decimal_symbol",
+        CurrencyGroupingSymbol => "rf.title.currency_grouping_symbol",
+    })
+}
+
+/// The line under a region format's title.
+pub fn rf_description(tr: Tr, id: RegionId) -> String {
+    use RegionId::*;
+    tr.t(match id {
+        ShortDate => "rf.desc.short_date",
+        LongDate => "rf.desc.long_date",
+        FirstDayOfWeek => "rf.desc.first_day_of_week",
+        FirstWeekOfYear => "rf.desc.first_week_of_year",
+        LongTime => "rf.desc.long_time",
+        ShortTime => "rf.desc.short_time",
+        AmSymbol => "rf.desc.am_symbol",
+        PmSymbol => "rf.desc.pm_symbol",
+        DecimalSymbol => "rf.desc.decimal_symbol",
+        GroupingSymbol => "rf.desc.grouping_symbol",
+        DigitGrouping => "rf.desc.digit_grouping",
+        DecimalDigits => "rf.desc.decimal_digits",
+        LeadingZero => "rf.desc.leading_zero",
+        NegativeNumberFormat => "rf.desc.negative_number_format",
+        ListSeparator => "rf.desc.list_separator",
+        Measurement => "rf.desc.measurement",
+        CurrencySymbol => "rf.desc.currency_symbol",
+        CurrencyPositiveFormat => "rf.desc.currency_positive_format",
+        CurrencyNegativeFormat => "rf.desc.currency_negative_format",
+        CurrencyDecimalDigits => "rf.desc.currency_decimal_digits",
+        CurrencyDecimalSymbol => "rf.desc.currency_decimal_symbol",
+        CurrencyGroupingSymbol => "rf.desc.currency_grouping_symbol",
+    })
+}
+
+/// The title of a section of the Region formats page.
+pub fn rf_section(tr: Tr, s: RfSection) -> String {
+    tr.t(match s {
+        RfSection::Date => "rf.section.date",
+        RfSection::Time => "rf.section.time",
+        RfSection::Numbers => "rf.section.numbers",
+        RfSection::Currency => "rf.section.currency",
+    })
+}
+
+/// The label of an enumeration value of `id` that has a fixed one: the day,
+/// week, measurement and leading zero rows.
+fn rf_label(tr: Tr, id: RegionId, v: &str) -> Option<String> {
+    use RegionId::*;
+    let key = match (id, v) {
+        (FirstDayOfWeek, "0") => "rf.value.day.0",
+        (FirstDayOfWeek, "1") => "rf.value.day.1",
+        (FirstDayOfWeek, "2") => "rf.value.day.2",
+        (FirstDayOfWeek, "3") => "rf.value.day.3",
+        (FirstDayOfWeek, "4") => "rf.value.day.4",
+        (FirstDayOfWeek, "5") => "rf.value.day.5",
+        (FirstDayOfWeek, "6") => "rf.value.day.6",
+        (FirstWeekOfYear, "0") => "rf.value.week.0",
+        (FirstWeekOfYear, "1") => "rf.value.week.1",
+        (FirstWeekOfYear, "2") => "rf.value.week.2",
+        (Measurement, "0") => "rf.value.metric",
+        (Measurement, "1") => "rf.value.us",
+        (LeadingZero, "1") => "rf.value.on",
+        (LeadingZero, "0") => "rf.value.off",
+        _ => return None,
+    };
+    Some(tr.t(key))
+}
+
+/// A format's value as History and the saved originals show it (spec 5.12):
+/// a picture as its text; a symbol quoted, with its code points when it has
+/// an invisible character, `(empty)` when empty; the day, week, measurement
+/// and leading zero rows by label; the three format enumerations by Learn's
+/// own example (`.` and `$`); digit grouping and both digit counts raw
+/// (ruling R8). An enumeration value outside the documented ones is
+/// "Unknown (…)". Without an id (a key this version does not know), the
+/// value is shown as it is.
+pub fn rf_value(tr: Tr, id: Option<RegionId>, v: &str) -> String {
+    use RegionId::*;
+    let Some(id) = id else {
+        return v.to_string();
+    };
+    match id.control() {
+        RfControl::Picture(_) => return v.to_string(),
+        RfControl::Symbol => return symbol_text(v).unwrap_or_else(|| tr.t("rf.value.empty")),
+        RfControl::Choice | RfControl::Toggle | RfControl::Segmented => {}
+    }
+    if !id.choices().contains(&v) {
+        return tr.t_args("rf.value.unknown", &[&v]);
+    }
+    let sample = match id {
+        NegativeNumberFormat => negative_number_sample(v, "."),
+        CurrencyPositiveFormat => currency_positive_sample(v, ".", "$"),
+        CurrencyNegativeFormat => currency_negative_sample(v, ".", "$"),
+        _ => None,
+    };
+    sample
+        .or_else(|| rf_label(tr, id, v))
+        .unwrap_or_else(|| v.to_string())
+}
+
+/// Why a value may not be written.
+pub fn rf_rule(tr: Tr, rule: RfRule) -> String {
+    match rule {
+        RfRule::TooLong { max } => tr.t_args("rf.rule.too_long", &[&max]),
+        RfRule::Nul => tr.t("rf.rule.nul"),
+        RfRule::Control => tr.t("rf.rule.control"),
+        RfRule::Empty => tr.t("rf.rule.empty"),
+        RfRule::Digit => tr.t("rf.rule.digit"),
+        RfRule::NotInRange => tr.t("rf.rule.not_in_range"),
+        RfRule::SameSymbols => tr.t("rf.rule.same_symbols"),
+        RfRule::UnbalancedQuote => tr.t("rf.rule.unbalanced_quote"),
+        RfRule::Letter(c) => tr.t_args("rf.rule.letter", &[&c]),
+        RfRule::NoDatePart => tr.t("rf.rule.no_date_part"),
+        RfRule::NoHour => tr.t("rf.rule.no_hour"),
+        RfRule::Semicolon => tr.t("rf.rule.semicolon"),
+    }
+}
+
+/// A format named by its stored key: its title, else the raw key.
+fn rf_key_name(tr: Tr, key: &str) -> String {
+    match RegionId::from_key(key) {
+        Some(id) => rf_title(tr, id),
+        None => key.to_string(),
+    }
+}
+
+/// Why a region formats Apply or Restore was refused (nothing written).
+pub fn rf_problem(tr: Tr, p: &RfProblem) -> String {
+    match p {
+        RfProblem::Invalid { id, rule } => tr.t_args(
+            "rf.problem.invalid",
+            &[&rf_title(tr, *id), &rf_rule(tr, *rule)],
+        ),
+        RfProblem::UnknownSetting(key) => tr.t_args("rf.problem.unknown", &[&rf_key_name(tr, key)]),
+        RfProblem::Unreadable { id, code } => {
+            tr.t_args("rf.problem.unreadable", &[&rf_title(tr, *id), code])
+        }
+        RfProblem::LocaleUnknown(code) => tr.t_args("rf.problem.locale_unknown", &[code]),
+        RfProblem::WrongAccount { process, session } => {
+            tr.t_args("rf.problem.wrong_account", &[process, session])
+        }
+        RfProblem::AccountUnknown(why) => tr.t_args("rf.problem.account_unknown", &[why]),
+        RfProblem::NotSaved(why) => tr.t_args("rf.problem.not_saved", &[why]),
+        RfProblem::NoOriginal(key) => tr.t_args("rf.problem.no_original", &[&rf_key_name(tr, key)]),
+    }
+}
+
+/// Why one format of a region formats job failed.
+pub fn rf_failure(tr: Tr, f: &RfFailure) -> String {
+    match f {
+        RfFailure::SetFailed { id, code } => {
+            tr.t_args("rf.failure.set", &[&rf_title(tr, *id), code])
+        }
+        RfFailure::Mismatch { id, wanted, read } => tr.t_args(
+            "rf.failure.mismatch",
+            &[
+                &rf_title(tr, *id),
+                &rf_value(tr, Some(*id), read),
+                &rf_value(tr, Some(*id), wanted),
+            ],
+        ),
+        RfFailure::Unverified { id, code } => {
+            tr.t_args("rf.failure.unverified", &[&rf_title(tr, *id), code])
+        }
+        RfFailure::StoreNotSaved(why) => tr.t_args("rf.failure.store", &[why]),
+    }
+}
+
+pub fn rf_issue(tr: Tr, issue: &RfIssue) -> String {
+    match issue {
+        RfIssue::Problem(p) => rf_problem(tr, p),
+        RfIssue::Failure(f) => rf_failure(tr, f),
+    }
+}
+
 /// The pill of an entry: its state in the registry.
 pub fn entry_status(tr: Tr, s: &EntryStatus) -> String {
     match s {
@@ -537,6 +740,7 @@ pub fn history_module(tr: Tr, stored: &str) -> String {
         "Environment variables" => tr.t("history.module.environment"),
         "Mouse & keyboard" => tr.t("history.module.mouse_keyboard"),
         "Visual effects" => tr.t("history.module.visual_effects"),
+        "Region formats" => tr.t("history.module.region_formats"),
         other => other.to_string(),
     }
 }

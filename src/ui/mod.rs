@@ -24,6 +24,7 @@ mod mouse_keyboard_state;
 mod mouse_keyboard_tab;
 mod originals;
 mod polish;
+mod region_formats_state;
 #[cfg(test)]
 mod review2_tests;
 mod rule_status;
@@ -63,6 +64,10 @@ use crate::mouse_keyboard::{
     SettingId, SpiInput, Wanted,
 };
 use crate::persist::LoadError;
+use crate::region_formats::{
+    broadcast_intl, default_rf_store_path, open_region_settings, ApiError as RfApiError, NlsRegion,
+    PictureKind, RegionApi, RegionId, RfBackupStore, RfScan,
+};
 use crate::startup::{
     default_startup_store_path, Source, StartupBackupStore, StartupScan, StartupTarget,
 };
@@ -76,7 +81,7 @@ use crate::visual_effects::{
 };
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use jobs::RunningJob;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -142,6 +147,15 @@ pub(crate) struct AppEnv {
     /// `mk_reg_source`).
     pub effects: Arc<dyn EffectsApi>,
     pub ve_store_path: PathBuf,
+    /// Reads and writes the region formats. The account check and the
+    /// `.reg` source are Mouse & keyboard's (`input_account`,
+    /// `mk_reg_source`).
+    pub region: Arc<dyn RegionApi>,
+    pub rf_store_path: PathBuf,
+    /// Tells running programs that the region formats changed.
+    pub notify_intl: Arc<dyn Fn() + Send + Sync>,
+    /// Opens Windows' Region settings page; true when it opened.
+    pub open_region_settings: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl AppEnv {
@@ -184,6 +198,10 @@ impl AppEnv {
             mk_reg_source: Arc::new(RegTarget::current_user),
             effects: Arc::new(SpiEffects),
             ve_store_path: default_ve_store_path(),
+            region: Arc::new(NlsRegion),
+            rf_store_path: default_rf_store_path(),
+            notify_intl: Arc::new(broadcast_intl),
+            open_region_settings: Arc::new(open_region_settings),
         }
     }
 }
@@ -272,6 +290,8 @@ pub(super) enum ReportKind {
     RestoredMouseKeyboard,
     AppliedVisualEffects,
     RestoredVisualEffects,
+    AppliedRegionFormats,
+    RestoredRegionFormats,
 }
 
 pub struct WinTuneApp {
@@ -400,6 +420,26 @@ pub struct WinTuneApp {
     ve_pending: BTreeMap<EffectId, VeValue>,
     /// Filter typed in the Visual effects page (titles).
     ve_search: String,
+    /// Original region formats (region-formats-backups.json).
+    rf_store: RfBackupStore,
+    /// Set when region-formats-backups.json cannot be read: changes are
+    /// blocked.
+    rf_store_error: Option<LoadError>,
+    /// Formats as last read; `None` until the first scan ends. Kept while a
+    /// new scan runs.
+    rf_scan: Option<RfScan>,
+    rf_scan_job: Option<region_formats_state::RfScanJob>,
+    rf_scan_needed: bool,
+    /// Values not applied yet, by format.
+    rf_pending: BTreeMap<RegionId, String>,
+    /// Picture rows whose "Custom…" field is open (ruling R1).
+    rf_custom_open: BTreeSet<RegionId>,
+    /// The locale name of the last scan that could read it (ruling R2).
+    rf_last_locale: Option<String>,
+    /// Previews of pictures, until the next scan (spec 5.2).
+    rf_previews: HashMap<(PictureKind, String), Result<String, RfApiError>>,
+    /// Filter typed in the Region formats page (titles).
+    rf_search: String,
     tr: Tr,
     /// The theme actually shown this frame (Light or Dark, never System):
     /// what the old palette helpers receive.
@@ -454,6 +494,8 @@ impl WinTuneApp {
         app.request_mk_scan();
         app.reload_ve_store();
         app.request_ve_scan();
+        app.reload_rf_store();
+        app.request_rf_scan();
         app
     }
 
@@ -544,6 +586,16 @@ impl WinTuneApp {
             ve_scan_needed: false,
             ve_pending: BTreeMap::new(),
             ve_search: String::new(),
+            rf_store: RfBackupStore::default(),
+            rf_store_error: None,
+            rf_scan: None,
+            rf_scan_job: None,
+            rf_scan_needed: false,
+            rf_pending: BTreeMap::new(),
+            rf_custom_open: BTreeSet::new(),
+            rf_last_locale: None,
+            rf_previews: HashMap::new(),
+            rf_search: String::new(),
             tr,
             ui_theme,
             focus_search: false,
@@ -570,6 +622,7 @@ impl WinTuneApp {
         self.pump_env_scan(ctx);
         self.pump_mk_scan(ctx);
         self.pump_ve_scan(ctx);
+        self.pump_rf_scan(ctx);
         self.guard_close_while_busy(ctx);
 
         // Before the nav: the dialog claims the keyboard first (it is an Area,
@@ -746,6 +799,12 @@ impl WinTuneApp {
             }
             ReportKind::RestoredVisualEffects => {
                 tr.t_args("report.restored_visual_effects", &[&count])
+            }
+            ReportKind::AppliedRegionFormats => {
+                tr.t_args("report.applied_region_formats", &[&count])
+            }
+            ReportKind::RestoredRegionFormats => {
+                tr.t_args("report.restored_region_formats", &[&count])
             }
         };
         if let Some(first) = report.errors.first() {

@@ -307,7 +307,11 @@ impl WinTuneApp {
             self.set_rf_wanted(id, v);
         }
         if skipped > 0 {
-            let text = self.tr.t_args("rf.preset.skipped", &[&skipped]);
+            let text = if skipped == 1 {
+                self.tr.t("rf.preset.skipped_one")
+            } else {
+                self.tr.t_args("rf.preset.skipped", &[&skipped])
+            };
             self.notify(kit::ToastKind::Info, text);
         }
     }
@@ -700,6 +704,15 @@ mod tests {
         assert_eq!(app.rf_pending, pending(&[(ListSeparator, ",")]));
         assert_eq!(app.last_notice(), tr.t_args("rf.preset.skipped", &[&2]));
         assert_eq!(fake.sets(), [], "a preset never writes");
+
+        // One skipped: the singular line.
+        let fx = TempIcons::new(&[]);
+        fx.fake_region().fail_default(LongDate);
+        let mut app = scanned(&fx, &ctx);
+        app.apply_rf_preset(RfPreset::Defaults);
+        let one = tr.t("rf.preset.skipped_one");
+        assert_eq!(app.last_notice(), one);
+        assert!(one.starts_with("1 format kept"), "{one}");
 
         // Nothing skipped: no toast.
         let fx = TempIcons::new(&[]);

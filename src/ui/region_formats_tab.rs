@@ -438,6 +438,9 @@ impl WinTuneApp {
         let scan = self.rf_scan.as_ref();
         let default_value = scan.and_then(|s| s.default(id)).map(str::to_string);
         let default_label = match &default_value {
+            // Not "Windows default ((empty))": every 24-hour locale has
+            // empty AM and PM symbols.
+            Some(v) if v.is_empty() => tr.t("rf.windows_default_empty"),
             Some(v) => tr.t_args("rf.windows_default", &[&self.rf_value_text(id, v)]),
             None => tr.t("rf.windows_default_unread"),
         };
@@ -880,6 +883,23 @@ mod tests {
         assert!(hover.contains(&tr.t("rf.default_unusable")), "{hover:?}");
         click_at(&mut app, &ctx, at);
         assert!(app.rf_pending.is_empty(), "{:?}", app.rf_pending);
+    }
+
+    #[test]
+    fn an_empty_default_symbol_is_named_once() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = page_app(&fx, &ctx);
+        let tr = app.tr;
+        assert_eq!(app.rf_scan.as_ref().unwrap().default(AmSymbol), Some(""));
+
+        let item = tr.t("rf.windows_default_empty");
+        assert_eq!(item, "Windows default (empty)");
+        let more = row_control(&mut app, &ctx, AmSymbol, kit::OVERFLOW_BUTTON);
+        click_at(&mut app, &ctx, more);
+        let shown = texts(&mut app, &ctx);
+        assert!(shown.contains(&item), "{shown:?}");
+        assert!(!shown.iter().any(|t| t.contains("((")), "{shown:?}");
     }
 
     #[test]

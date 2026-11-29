@@ -11,7 +11,7 @@ use crate::associations::OperationReport;
 use crate::backups::RegTarget;
 use crate::clock;
 pub use crate::sysparams::AccountCheck;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// What a scan read: every format and its locale default (or their read
@@ -141,6 +141,9 @@ pub fn english_issue(issue: &RfIssue) -> String {
             RfProblem::LocaleUnknown(code) => format!(
                 "WinTune could not read your regional format (error {code}), so it changes nothing"
             ),
+            RfProblem::LocaleChanged { scanned, now } => {
+                format!("Your regional format changed from {scanned} to {now}; nothing was applied")
+            }
             RfProblem::WrongAccount { process, session } => {
                 format!("WinTune runs as {process}, but {session} is signed in")
             }
@@ -238,11 +241,14 @@ fn save_if_changed(
 /// Applies `changes` in the order of spec 5.5. Every refusal before the
 /// first SET leaves the formats, the store (file and memory) and the `.reg`
 /// folder as they were. A later change of the same id replaces an earlier
-/// one; no change, no call.
+/// one; no change, no call. `expected_locale` is the locale name the
+/// changes were chosen under (`None` when unknown): another name read in
+/// step 3 refuses the apply.
 pub fn apply_region_formats(
     api: &dyn RegionApi,
     store: &mut RfBackupStore,
     changes: &[RfChange],
+    expected_locale: Option<&str>,
     opts: &RfOptions,
 ) -> RfReport {
     let mut out = RfReport::default();
@@ -280,10 +286,10 @@ pub fn apply_region_formats(
         }
     }
     let locale = match api.locale_name() {
-        Ok(name) => name,
+        Ok(name) => Some(name),
         Err(e) => {
             out.problem(RfProblem::LocaleUnknown(e.code));
-            String::new()
+            None
         }
     };
     let mut partners: BTreeMap<RegionId, String> = BTreeMap::new();
@@ -303,9 +309,21 @@ pub fn apply_region_formats(
             }),
         }
     }
+    // The values were chosen under the scan's regional format (ruling R2):
+    // refuse when Windows now reports another one. An unknown side is left
+    // alone, as the scan does.
+    if let (Some(scanned), Some(now)) = (expected_locale, locale.as_deref()) {
+        if scanned != now {
+            out.problem(RfProblem::LocaleChanged {
+                scanned: scanned.to_string(),
+                now: now.to_string(),
+            });
+        }
+    }
     if !out.issues.is_empty() {
         return out;
     }
+    let locale = locale.unwrap_or_default();
     for (a, b) in SYMBOL_PAIRS {
         let resulting = |id| wanted.get(&id).or_else(|| partners.get(&id));
         let (Some(first), Some(second)) = (resulting(a), resulting(b)) else {
@@ -401,7 +419,8 @@ pub fn apply_region_formats(
 /// Sets each id back to its stored original exactly (no check beyond NUL),
 /// in catalog order, and forgets the snapshot when the readback matches.
 /// An unknown id, an id without a snapshot and a stored NUL are reported
-/// and skipped while the others are restored (rulings R5, R7). No `.reg`,
+/// and skipped while the others are restored (rulings R5, R7); an id given
+/// twice is written once. No `.reg`,
 /// no locale read (pre-flight ruling P10).
 pub fn restore_region_formats(
     api: &dyn RegionApi,
@@ -417,7 +436,8 @@ pub fn restore_region_formats(
         return out;
     }
 
-    let mut targets: BTreeSet<RegionId> = BTreeSet::new();
+    // Keyed by id: catalog order, one write per id.
+    let mut targets: BTreeMap<RegionId, String> = BTreeMap::new();
     for key in ids {
         let Some(id) = RegionId::from_key(key) else {
             out.problem(RfProblem::UnknownSetting(key.clone()));
@@ -431,18 +451,15 @@ pub fn restore_region_formats(
             out.problem(RfProblem::Invalid { id, rule });
             continue;
         }
-        targets.insert(id);
+        targets.insert(id, original.value.clone());
     }
 
     let saved = store.clone();
     let total = targets.len();
     let mut any_set = false;
-    for (n, id) in targets.into_iter().enumerate() {
+    for (n, (id, value)) in targets.into_iter().enumerate() {
         let key = id.key();
         (opts.progress)(n, total, &format!("Restoring {key}"));
-        let Some(value) = store.original(user, key).map(|o| o.value.clone()) else {
-            continue;
-        };
         let written = write_and_read_back(api, id, &value, &mut out);
         any_set |= written.set_ok();
         if matches!(&written, Written::Read(read) if *read == value) {
@@ -545,11 +562,17 @@ mod tests {
         }
 
         fn apply(&mut self, changes: &[RfChange]) -> RfReport {
+            self.apply_under(None, changes)
+        }
+
+        /// Applies changes chosen under `scanned` (the scan's locale name).
+        fn apply_under(&mut self, scanned: Option<&str>, changes: &[RfChange]) -> RfReport {
             let notify = || self.notified.set(self.notified.get() + 1);
             let r = apply_region_formats(
                 &self.fake,
                 &mut self.store,
                 changes,
+                scanned,
                 &opts(&self.f, &same, &notify),
             );
             assert_errors_match(&r);
@@ -716,10 +739,30 @@ mod tests {
         changes: &[RfChange],
         brk: Break,
     ) -> (RfIssue, String, Vec<RfCall>) {
+        refused_under(None, setup, account, changes, brk)
+    }
+
+    /// `refused` for changes chosen under the locale name `scanned`. The
+    /// store starts with an existing original, saved, so a refusal that
+    /// cleared the store instead of putting it back would show.
+    fn refused_under(
+        scanned: Option<&str>,
+        setup: &dyn Fn(&FakeRegion),
+        account: AccountCheck,
+        changes: &[RfChange],
+        brk: Break,
+    ) -> (RfIssue, String, Vec<RfCall>) {
         let f = fixture();
         let fake = FakeRegion::new();
         setup(&fake);
         let mut store = RfBackupStore::default();
+        store.record_first(
+            USER,
+            "long_date",
+            "x",
+            original("dddd d. MMMM yyyy", "de-DE"),
+        );
+        save_rf_store(&store, &store_path(&f)).unwrap();
         let before = store.clone();
         let notified = Cell::new(0);
         let notify = || notified.set(notified.get() + 1);
@@ -739,7 +782,7 @@ mod tests {
             }
         }
 
-        let r = apply_region_formats(&fake, &mut store, changes, &o);
+        let r = apply_region_formats(&fake, &mut store, changes, scanned, &o);
 
         assert_errors_match(&r);
         assert_eq!(r.issues.len(), 1, "{:?}", r.issues);
@@ -748,11 +791,16 @@ mod tests {
         assert!(r.report.succeeded.is_empty());
         assert!(r.report.reg_backup_file.is_none());
         assert_eq!(store, before, "the store in memory is as before");
-        match brk {
-            // P11: the store was saved, then put back and saved again.
-            Break::RegIsFile => assert_eq!(load_rf_store(&store_path(&f)).unwrap(), before),
-            Break::StoreIsFolder => assert!(o.store_path.is_dir()),
-            Break::Nothing => assert!(!store_path(&f).exists()),
+        assert_eq!(
+            store.original(USER, "long_date"),
+            Some(&original("dddd d. MMMM yyyy", "de-DE")),
+            "the existing original survives"
+        );
+        // P11 (RegIsFile): the store was saved, then put back and saved
+        // again; the other refusals never touch its file.
+        assert_eq!(load_rf_store(&store_path(&f)).unwrap(), before);
+        if let Break::StoreIsFolder = brk {
+            assert!(o.store_path.is_dir());
         }
         assert!(f.reg_files().is_empty());
         (
@@ -760,6 +808,50 @@ mod tests {
             r.report.errors[0].clone(),
             fake.calls(),
         )
+    }
+
+    #[test]
+    fn a_locale_changed_since_the_scan_refuses_the_apply() {
+        let en_us = |f: &FakeRegion| f.set_locale("en-US");
+        let (issue, line, calls) = refused_under(
+            Some("fr-FR"),
+            &en_us,
+            AccountCheck::Same,
+            &[change(ShortDate, "yyyy-MM-dd")],
+            Break::Nothing,
+        );
+        assert_eq!(
+            issue,
+            problem(RfProblem::LocaleChanged {
+                scanned: "fr-FR".into(),
+                now: "en-US".into()
+            })
+        );
+        assert_eq!(
+            line,
+            "Your regional format changed from fr-FR to en-US; nothing was applied"
+        );
+        // Every step-3 read, then nothing.
+        assert_eq!(calls, [RfCall::Get(ShortDate), RfCall::LocaleName]);
+    }
+
+    #[test]
+    fn the_same_or_an_unknown_locale_does_not_refuse() {
+        let mut h = H::new();
+        let r = h.apply_under(Some("fr-FR"), &[change(ShortDate, "yyyy-MM-dd")]);
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        assert_eq!(h.fake.value(ShortDate), "yyyy-MM-dd");
+
+        // No scanned name: nothing to compare.
+        h.fake.set_locale("en-US");
+        let r = h.apply_under(None, &[change(LongTime, "H:mm:ss")]);
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        assert_eq!(h.fake.value(LongTime), "H:mm:ss");
+
+        // Windows cannot say: the locale read refuses it, not the compare.
+        h.fake.fail_locale(true);
+        let r = h.apply_under(Some("fr-FR"), &[change(ListSeparator, ",")]);
+        assert_eq!(r.issues, [problem(RfProblem::LocaleUnknown(DENIED))]);
     }
 
     fn not_saved(issue: &RfIssue) -> bool {
@@ -988,6 +1080,7 @@ mod tests {
             &fake,
             &mut store,
             &[change(ListSeparator, ","), change(ShortDate, "yyyy-MM-dd")],
+            None,
             &o,
         );
         let ids = ["short_date".to_string(), "list_separator".to_string()];
@@ -1366,6 +1459,10 @@ mod tests {
                 code: 5,
             })),
             english_issue(&problem(RfProblem::LocaleUnknown(5))),
+            english_issue(&problem(RfProblem::LocaleChanged {
+                scanned: "fr-FR".into(),
+                now: "en-US".into(),
+            })),
             english_issue(&problem(RfProblem::AccountUnknown("why".into()))),
             english_issue(&problem(RfProblem::NotSaved("why".into()))),
             english_issue(&problem(RfProblem::NoOriginal("long_date".into()))),
@@ -1386,6 +1483,7 @@ mod tests {
                 "sdate is a format this version of WinTune does not know",
                 "long_date: Windows could not read this format (error 5)",
                 "WinTune could not read your regional format (error 5), so it changes nothing",
+                "Your regional format changed from fr-FR to en-US; nothing was applied",
                 "WinTune cannot tell which account is signed in (why), \
                  so it does not change region formats",
                 "Nothing applied: the originals or the .reg backup could not be saved (why)",

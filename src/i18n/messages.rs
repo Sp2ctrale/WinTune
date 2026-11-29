@@ -612,6 +612,9 @@ pub fn rf_problem(tr: Tr, p: &RfProblem) -> String {
             tr.t_args("rf.problem.unreadable", &[&rf_title(tr, *id), code])
         }
         RfProblem::LocaleUnknown(code) => tr.t_args("rf.problem.locale_unknown", &[code]),
+        RfProblem::LocaleChanged { scanned, now } => {
+            tr.t_args("rf.problem.locale_changed", &[scanned, now])
+        }
         RfProblem::WrongAccount { process, session } => {
             tr.t_args("rf.problem.wrong_account", &[process, session])
         }

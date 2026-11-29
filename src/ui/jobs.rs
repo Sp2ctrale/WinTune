@@ -1258,11 +1258,17 @@ impl WinTuneApp {
         if changes.is_empty() {
             return;
         }
+        // The locale the values were chosen under: the last name a scan read
+        // (ruling R2 compares the same one). The engine refuses the apply
+        // when Windows now reports another one.
+        let scanned = self.rf_last_locale.clone();
         self.spawn_rf_job(
             ctx,
             false,
             "Applying region formats",
-            move |api, store, opts| apply_region_formats(api, store, &changes, opts),
+            move |api, store, opts| {
+                apply_region_formats(api, store, &changes, scanned.as_deref(), opts)
+            },
         );
     }
 
@@ -3038,6 +3044,40 @@ mod tests {
             ["list_separator: Windows refused the change (error 5)"]
         );
         assert_eq!(fx.intl_broadcasts(), 1, "one SET succeeded");
+    }
+
+    #[test]
+    fn a_region_apply_after_a_locale_change_without_a_rescan_writes_nothing() {
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_rf_app(&fx, &ctx);
+        app.set_rf_wanted(ShortDate, "yyyy-MM-dd".into());
+        // The user switches the format in Settings; no scan runs.
+        fx.fake_region().set_locale("en-US");
+
+        app.start_rf_apply(&ctx);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(fx.fake_region().sets(), []);
+        assert_eq!(fx.fake_region().value(ShortDate), "dd/MM/yyyy");
+        assert_eq!(fx.intl_broadcasts(), 0);
+        assert!(reg_files(&app).is_empty(), ".reg written");
+        assert!(!app.rf_store.has_backup("TEST\\user", "short_date"));
+        // The refusal's toast may already be replaced by the follow-up scan's,
+        // so History is the record checked here.
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            last.errors,
+            ["Your regional format changed from fr-FR to en-US; nothing was applied"]
+        );
+
+        // The scan after the job sees the new name and drops the choice.
+        run_until_rf_scanned(&mut app, &ctx);
+        assert!(app.rf_pending.is_empty(), "{:?}", app.rf_pending);
+        assert_eq!(app.last_notice(), app.tr.t("rf.locale_changed"));
+        assert_eq!(fx.fake_region().sets(), []);
     }
 
     #[test]

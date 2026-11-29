@@ -298,12 +298,15 @@ pub struct RfChange {
 }
 
 /// Why an apply or restore is refused before anything is written.
+/// `LocaleChanged`: the regional format is not the one the changes were
+/// chosen under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RfProblem {
     Invalid { id: RegionId, rule: RfRule },
     UnknownSetting(String),
     Unreadable { id: RegionId, code: u32 },
     LocaleUnknown(u32),
+    LocaleChanged { scanned: String, now: String },
     WrongAccount { process: String, session: String },
     AccountUnknown(String),
     NotSaved(String),

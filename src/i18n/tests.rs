@@ -873,7 +873,7 @@ fn every_region_formats_message_translates_in_every_shipped_language() {
 
         let short = rf_title(tr, ShortDate);
         let rule = rf_rule(tr, RfRule::Empty);
-        let problems: [(RfProblem, Vec<&str>); 10] = [
+        let problems: [(RfProblem, Vec<&str>); 11] = [
             (
                 RfProblem::Invalid {
                     id: ShortDate,
@@ -890,6 +890,13 @@ fn every_region_formats_message_translates_in_every_shipped_language() {
                 vec![&short, "5"],
             ),
             (RfProblem::LocaleUnknown(5), vec!["5"]),
+            (
+                RfProblem::LocaleChanged {
+                    scanned: "fr-FR".into(),
+                    now: "en-US".into(),
+                },
+                vec!["fr-FR", "en-US"],
+            ),
             (
                 RfProblem::WrongAccount {
                     process: "X".into(),

@@ -467,8 +467,9 @@ worker thread.
 number and currency formats of the signed-in user through `SetLocaleInfoW` and
 `GetLocaleInfoEx`. It never writes `HKCU\Control Panel\International` (or any
 other key): the registry is read only, for the `.reg` net. Every SET runs on the
-job worker thread; the previews are the only Windows calls on the UI thread,
-and they are read-only.
+job worker thread; the previews and the **Open Windows region settings**
+button (`ShellExecuteW`) are the only Windows calls on the UI thread, and
+neither writes a setting.
 
 - **Catalog** (`catalog.rs`): pure. `RegionId` (22 ids in section and write
   order; `key()` is the join key between row, pending choice, store and
@@ -521,7 +522,10 @@ and they are read-only.
   read, with the locale name and, when one side of a symbol pair is touched and
   the other is not, the other side, and both pair rules are checked on the
   resulting values (the pair check comes after the reads because it needs the
-  live partner). A failed read refuses (`Unreadable`, `LocaleUnknown`). Then
+  live partner). A failed read refuses (`Unreadable`, `LocaleUnknown`), and so
+  does a locale name other than the one the pending values were chosen under
+  (`LocaleChanged`; `start_rf_apply` passes `rf_last_locale`, and an unknown
+  side is not compared). Then
   the snapshots on first touch (value and locale), the store saved and the
   `.reg` written (a failed `.reg` puts the store back, in memory and on disk;
   nothing is applied). Then the writes in catalog order, each SET followed by
@@ -546,7 +550,8 @@ and they are read-only.
   lines are English (`english_issue`), and the UI translates the enums.
 - **Drift test** (`mod.rs`): `registry-reference.md`'s `## Region formats`
   section names every id, every `LCTYPE` in hex, the backing key, the store
-  file and the three calls.
+  file, `SetLocaleInfoW`, `GetLocaleInfoEx`, the flag `LOCALE_NOUSEROVERRIDE`
+  and the pre-merge checklist heading.
 - **Page** (`ui/region_formats_tab.rs`, `ui/region_formats_state.rs`): see the
   UI section.
 
@@ -620,7 +625,8 @@ and they are read-only.
   another entry is picked), the remembered locale (`rf_last_locale`: a scan
   that reads another locale name drops every pending value and closes every
   "Custom…" field, with a toast when that dropped something; a failed locale
-  read neither drops nor replaces it) and the preview cache (`rf_previews`,
+  read neither drops nor replaces it; Apply passes it to the engine, which
+  refuses the apply when Windows now reports another name) and the preview cache (`rf_previews`,
   keyed by picture kind and picture, cleared by every scan). The apply and
   restore jobs live in `jobs.rs` (`start_rf_apply`, `RunningJob::RegionFormats`),
   and `history_panel.rs` and `originals.rs` add the History filter chip and the

@@ -2233,6 +2233,9 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="rf.preset.skipped" xml:space="preserve">
     <value>{0} formats kept: Windows' default could not be used</value>
   </data>
+  <data name="rf.preset.skipped_one" xml:space="preserve">
+    <value>1 format kept: Windows' default could not be used</value>
+  </data>
   <data name="rf.default_unreadable" xml:space="preserve">
     <value>Windows could not read its default for this format (error {0})</value>
   </data>
@@ -2485,6 +2488,9 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="rf.problem.locale_unknown" xml:space="preserve">
     <value>WinTune could not read your regional format (error {0}), so it changes nothing.</value>
   </data>
+  <data name="rf.problem.locale_changed" xml:space="preserve">
+    <value>Your regional format changed from {0} to {1} since WinTune read it, so nothing was applied.</value>
+  </data>
   <data name="rf.problem.wrong_account" xml:space="preserve">
     <value>WinTune runs as {0}, but {1} is signed in. Region formats would be saved for the wrong account.</value>
   </data>
@@ -2553,6 +2559,9 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   </data>
   <data name="rf.windows_default" xml:space="preserve">
     <value>Windows default ({0})</value>
+  </data>
+  <data name="rf.windows_default_empty" xml:space="preserve">
+    <value>Windows default (empty)</value>
   </data>
   <data name="rf.windows_default_unread" xml:space="preserve">
     <value>Windows default</value>

@@ -1087,7 +1087,7 @@ means it is commonly reported but not on Learn.
 | `GetLocaleInfoEx(NULL, LCTYPE \| LOCALE_NOUSEROVERRIDE, …)` | The locale's own value, without the user's override, for the "Windows default" menu item and the "Format defaults" preset only. `LOCALE_NOUSEROVERRIDE` is 0x80000000. Learn "strongly discourages" it because the data varies by machine and Windows version (DOCUMENTED, `intl/locale-nouseroverride`), which is why WinTune never stores it: it is read again at each scan |
 | `GetLocaleInfoEx(NULL, LOCALE_SLOCALIZEDDISPLAYNAME, …)` (0x0002) | The display name on the Regional format card ("French (France)"), in Windows' UI language |
 | `GetUserDefaultLocaleName` | The regional format's name (`fr-FR`), into 85 units including the NUL (`LOCALE_NAME_MAX_LENGTH`, defined locally because windows-sys has it only in a feature WinTune does not enable). Stored with each snapshot |
-| `GetDateFormatEx` and `GetTimeFormatEx` | The preview under each picture row: the picture formatted on Monday 9 March 2026, 14:05:09, flags 0. Read-only calls, the only Windows calls on the UI thread, cached per picture until the next scan |
+| `GetDateFormatEx` and `GetTimeFormatEx` | The preview under each picture row: the picture formatted on Monday 9 March 2026, 14:05:09, flags 0. Read-only calls, cached per picture until the next scan. With the **Open Windows region settings** button (`ShellExecuteW`), they are the only Windows calls on the UI thread, and neither writes a setting |
 | `GetUserNameExW` and `WTSQuerySessionInformationW` | The account check, as in Mouse & keyboard: the account WinTune runs as, read from the process token, against the user signed in to the current session. If they differ, or the check fails, the sections are replaced by a banner and nothing is applied |
 | `HKCU\Control Panel\International` | The values directly in the key (not its subkeys `Geo`, `User Profile` and `User Profile System Backup`), read only, for the `.reg` net below |
 
@@ -1139,7 +1139,7 @@ is FOLKLORE. The Learn column gives each page under `intl/`.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `short_date` | Date | `LOCALE_SSHORTDATE` | 0x001F | picture dropdown | 79 | `sShortDate` | `locale-sshortdate` |
 | `long_date` | Date | `LOCALE_SLONGDATE` | 0x0020 | picture dropdown | 79 | `sLongDate` | `locale-slongdate` |
-| `first_day_of_week` | Date | `LOCALE_IFIRSTDAYOFWEEK` | 0x100C | dropdown | 0..6, 0 = Monday | `iFirstDayOfWeek` | `locale-ifirstdayofweek` |
+| `first_day_of_week` | Date | `LOCALE_IFIRSTDAYOFWEEK` | 0x100C | dropdown | 0..6, 0 = Monday (DOCUMENTED) | `iFirstDayOfWeek` | `locale-ifirstdayofweek` |
 | `first_week_of_year` | Date | `LOCALE_IFIRSTWEEKOFYEAR` | 0x100D | dropdown | 0..2 | `iFirstWeekOfYear` | `locale-ifirstweekofyear` |
 | `long_time` | Time | `LOCALE_STIMEFORMAT` | 0x1003 | picture dropdown | 79 | `sTimeFormat` | `locale-stime-constants` |
 | `short_time` | Time | `LOCALE_SSHORTTIME` | 0x0079 | picture dropdown | 79 (FOLKLORE, see the Conflict below) | `sShortTime` | `locale-sshorttime` (no limit stated) |
@@ -1164,7 +1164,8 @@ The hex values are the windows-sys 0.59 constants (OBSERVED; a catalog test pins
 each against its constant). Every `LCTYPE` above is in Learn's list "Constants
 Used by Both SetLocaleInfo and GetLocaleInfo" (DOCUMENTED,
 `intl/locale-information-constants`). Values are Windows' own text, compared
-exactly: fr-FR uses U+202F (narrow no-break space) as its grouping symbol, so
+exactly: fr-FR uses U+202F (narrow no-break space) as its grouping symbol
+(OBSERVED), so
 any character that is not a control character is allowed in a symbol.
 
 **Conflict:** WinTune limits all four pictures to 79 units. Learn documents 80

@@ -2227,10 +2227,13 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
     <value>{0} formats</value>
   </data>
   <data name="rf.confirm.other_locale" xml:space="preserve">
-    <value>Enregistré sous {0} ; votre format est maintenant {1}.</value>
+    <value>Valeurs enregistrées sous {0} ; votre format régional est maintenant {1}.</value>
   </data>
   <data name="rf.preset.skipped" xml:space="preserve">
     <value>{0} formats conservés : la valeur par défaut de Windows n'a pas pu être utilisée</value>
+  </data>
+  <data name="rf.preset.skipped_one" xml:space="preserve">
+    <value>1 format conservé : la valeur par défaut de Windows n'a pas pu être utilisée</value>
   </data>
   <data name="rf.default_unreadable" xml:space="preserve">
     <value>Windows n'a pas pu lire sa valeur par défaut pour ce format (erreur {0})</value>
@@ -2484,6 +2487,9 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   <data name="rf.problem.locale_unknown" xml:space="preserve">
     <value>WinTune n'a pas pu lire votre format régional (erreur {0}) : il ne modifie donc rien.</value>
   </data>
+  <data name="rf.problem.locale_changed" xml:space="preserve">
+    <value>Votre format régional est passé de {0} à {1} depuis que WinTune l'a lu : rien n'a donc été appliqué.</value>
+  </data>
   <data name="rf.problem.wrong_account" xml:space="preserve">
     <value>WinTune s'exécute en tant que {0}, mais c'est {1} qui a ouvert la session. Les formats régionaux seraient enregistrés pour le mauvais compte.</value>
   </data>
@@ -2548,10 +2554,13 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
     <value>Actuel : {0}</value>
   </data>
   <data name="rf.default_entry" xml:space="preserve">
-    <value>Par défaut de Windows : {0}</value>
+    <value>Valeur par défaut de Windows : {0}</value>
   </data>
   <data name="rf.windows_default" xml:space="preserve">
     <value>Valeur par défaut de Windows ({0})</value>
+  </data>
+  <data name="rf.windows_default_empty" xml:space="preserve">
+    <value>Valeur par défaut de Windows (vide)</value>
   </data>
   <data name="rf.windows_default_unread" xml:space="preserve">
     <value>Valeur par défaut de Windows</value>
@@ -2560,7 +2569,7 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
     <value>Windows ne peut pas afficher ce format</value>
   </data>
   <data name="rf.saved_under" xml:space="preserve">
-    <value>(enregistré sous {0})</value>
+    <value>(format régional : {0})</value>
   </data>
   <data name="rf.pill.not_applied" xml:space="preserve">
     <value>Non appliqué</value>

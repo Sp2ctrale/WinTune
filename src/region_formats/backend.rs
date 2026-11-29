@@ -123,8 +123,8 @@ impl RegionApi for NlsRegion {
         sized(|buf, len| {
             // SAFETY: NULL locale name = user default; `SAMPLE_INSTANT` and
             // `pic` (NUL-terminated) are live; `buf` is null with len 0 or
-            // writable for `len` units; the calendar argument may be NULL
-            // when a picture is given.
+            // writable for `len` units; `lpCalendar` is reserved and must
+            // be NULL.
             unsafe {
                 GetDateFormatEx(
                     std::ptr::null(),

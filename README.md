@@ -453,8 +453,9 @@ old "Customize format" dialog.
   grouping symbols must differ.
 - **Presets.** **ISO 8601** (`yyyy-MM-dd`, `HH:mm:ss`, `HH:mm`, weeks from
   Monday, ISO week numbers) and **Format defaults** (every format back to
-  Windows' default) only fill in pending choices; nothing is applied until you
-  press Apply.
+  Windows' default, where Windows' default can be written; a message says how
+  many formats it kept) only fill in pending choices; nothing is applied until
+  you press Apply.
 - **Windows default and Restore original.** The `...` menu of each row has
   **Windows default** (it sets the pending value) and, once WinTune has changed
   the format, **Restore original** (the value it had before). Windows has no way
@@ -464,9 +465,11 @@ old "Customize format" dialog.
   "French (France) (fr-FR)") and an **Open Windows region settings** button;
   WinTune does not change the regional format itself. Each saved original
   remembers the regional format it was saved under. If you change the regional
-  format in Settings, WinTune clears the changes you had not applied, keeps
-  every saved original, and its History row and its confirm dialog say "saved
-  under fr-FR".
+  format in Settings, WinTune clears the changes you had not applied the next
+  time it reads your formats (at start, when you open the page and after each
+  job WinTune runs, such as an Apply or a Restore), and Apply refuses pending
+  changes made under another regional format. It keeps every saved original, and its History row and its confirm
+  dialog say "saved under fr-FR".
 - **Safety.** If WinTune runs as another account than the one signed in, the
   sections are replaced by a banner ("WinTune runs as ..., but ... is signed
   in") and nothing changes, because the formats would be saved for the wrong

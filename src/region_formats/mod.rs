@@ -7,12 +7,14 @@
 
 mod backend;
 mod catalog;
+mod engine;
 mod samples;
 mod store;
 mod validate;
 
 pub use backend::*;
 pub use catalog::*;
+pub use engine::*;
 pub use samples::*;
 pub use store::*;
 pub use validate::*;

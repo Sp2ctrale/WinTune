@@ -100,17 +100,21 @@ impl WinTuneApp {
     /// A finished scan replaces the last one. The previews are made again
     /// (the day and month names may have changed). A locale name other than
     /// the last one read drops every pending value and closes every
-    /// "Custom…" field (ruling R2); a failed locale read neither drops nor
-    /// replaces it. Then a value the live one already matches, or for a
-    /// format Windows could not read, is no longer pending.
+    /// "Custom…" field (ruling R2), with a toast when that dropped something
+    /// (controller ruling); a failed locale read neither drops nor replaces
+    /// it. Then a value the live one already matches, or for a format
+    /// Windows could not read, is no longer pending.
     fn adopt_rf_scan(&mut self, scan: RfScan) {
         self.rf_previews.clear();
         if let Some(new) = scan.locale_name() {
             if self.rf_last_locale.as_deref().is_some_and(|old| old != new) {
+                let dropped = !self.rf_pending.is_empty() || !self.rf_custom_open.is_empty();
                 self.rf_pending.clear();
                 self.rf_custom_open.clear();
-                let text = self.tr.t("rf.locale_changed");
-                self.notify(kit::ToastKind::Info, text);
+                if dropped {
+                    let text = self.tr.t("rf.locale_changed");
+                    self.notify(kit::ToastKind::Info, text);
+                }
             }
             self.rf_last_locale = Some(new.to_string());
         }
@@ -450,6 +454,21 @@ mod tests {
         assert!(app.rf_custom_open.is_empty(), "{:?}", app.rf_custom_open);
         assert_eq!(app.last_notice(), app.tr.t("rf.locale_changed"));
         assert_eq!(app.rf_last_locale.as_deref(), Some("en-US"));
+
+        // An open custom field alone is dropped too, and said.
+        app.open_rf_custom(ShortDate);
+        app.notify(kit::ToastKind::Info, "marker");
+        fx.fake_region().set_locale("de-DE");
+        rescan(&mut app, &ctx);
+        assert!(app.rf_custom_open.is_empty(), "{:?}", app.rf_custom_open);
+        assert_eq!(app.last_notice(), app.tr.t("rf.locale_changed"));
+
+        // Nothing to drop: the locale changes silently (controller ruling).
+        app.notify(kit::ToastKind::Info, "marker");
+        fx.fake_region().set_locale("fr-FR");
+        rescan(&mut app, &ctx);
+        assert_eq!(app.rf_last_locale.as_deref(), Some("fr-FR"));
+        assert_eq!(app.last_notice(), "marker");
     }
 
     #[test]

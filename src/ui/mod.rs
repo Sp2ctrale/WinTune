@@ -25,6 +25,7 @@ mod mouse_keyboard_tab;
 mod originals;
 mod polish;
 mod region_formats_state;
+mod region_formats_tab;
 #[cfg(test)]
 mod review2_tests;
 mod rule_status;
@@ -220,12 +221,13 @@ pub(crate) enum ActiveTab {
     Environment,
     MouseKeyboard,
     VisualEffects,
+    RegionFormats,
 }
 
 impl ActiveTab {
     /// Every page that can be opened, in navigation order (the tests walk it).
     #[cfg(test)]
-    pub(crate) const ALL: [ActiveTab; 12] = [
+    pub(crate) const ALL: [ActiveTab; 13] = [
         ActiveTab::Home,
         ActiveTab::Associations,
         ActiveTab::Tweaks,
@@ -235,6 +237,7 @@ impl ActiveTab {
         ActiveTab::Environment,
         ActiveTab::MouseKeyboard,
         ActiveTab::VisualEffects,
+        ActiveTab::RegionFormats,
         ActiveTab::Gallery,
         ActiveTab::History,
         ActiveTab::Settings,
@@ -252,6 +255,7 @@ impl ActiveTab {
             ActiveTab::Environment => Some("Environment variables"),
             ActiveTab::MouseKeyboard => Some("Mouse & keyboard"),
             ActiveTab::VisualEffects => Some("Visual effects"),
+            ActiveTab::RegionFormats => Some("Region formats"),
             ActiveTab::Home | ActiveTab::Gallery | ActiveTab::History | ActiveTab::Settings => None,
         }
     }
@@ -269,6 +273,7 @@ impl ActiveTab {
                 | ActiveTab::Environment
                 | ActiveTab::MouseKeyboard
                 | ActiveTab::VisualEffects
+                | ActiveTab::RegionFormats
         )
     }
 }
@@ -650,6 +655,7 @@ impl WinTuneApp {
             ActiveTab::Environment => self.show_environment_tab(ctx),
             ActiveTab::MouseKeyboard => self.show_mouse_keyboard_tab(ctx),
             ActiveTab::VisualEffects => self.show_visual_effects_tab(ctx),
+            ActiveTab::RegionFormats => self.show_region_formats_tab(ctx),
         }
 
         self.toasts.show(ctx, &self.tr.t("toast.clear_all"));

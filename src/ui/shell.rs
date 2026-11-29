@@ -123,6 +123,12 @@ impl WinTuneApp {
         if page == ActiveTab::VisualEffects && self.active_tab != page {
             self.request_ve_scan();
         }
+        if page == ActiveTab::RegionFormats && !self.is_busy() {
+            self.reload_rf_store();
+        }
+        if page == ActiveTab::RegionFormats && self.active_tab != page {
+            self.request_rf_scan();
+        }
         if self.active_tab != page {
             self.focus_search = false;
             self.close_popups_next_frame = true;
@@ -151,6 +157,7 @@ impl WinTuneApp {
         let environment = tr.t("nav.environment");
         let mouse_keyboard = tr.t("nav.mouse_keyboard");
         let visual_effects = tr.t("nav.visual_effects");
+        let region_formats = tr.t("nav.region_formats");
         let icons = tr.t("nav.icons");
         let history = tr.t("nav.history");
         let settings = tr.t("nav.settings");
@@ -194,6 +201,7 @@ impl WinTuneApp {
                         kit::Icon::Effects,
                         &visual_effects,
                     ),
+                    item(ActiveTab::RegionFormats, kit::Icon::Region, &region_formats),
                 ],
             },
             kit::NavGroup {
@@ -1634,6 +1642,187 @@ mod tests {
             app.ve_scan = Some(scan);
             app.ve_store = Default::default();
             app.ve_scan_needed = false;
+            app.active_tab = ActiveTab::Home;
+        }
+
+        // The Region formats page, in passes. First the ISO preset pending,
+        // a custom field open with an invalid value, an unreadable long
+        // date, a failed preview, an unusable short time default, an
+        // unreadable long time default and a snapshot saved under another
+        // locale, with the Short time dropdown, three `…` menus, the ISO
+        // button and Apply hovered; then nothing pending; then the settings
+        // button failing; then a search with no match, no scan yet, a scan
+        // whose account is wrong, then unknown, the locale unknown, and the
+        // display name failed (ruling P5).
+        {
+            use super::super::region_formats_state::RfPreset;
+            use crate::i18n::messages::{rf_problem, rf_rule, rf_section, rf_title};
+            use crate::region_formats::RegionId::*;
+            use crate::region_formats::{
+                account_problem, AccountCheck, ApiError, RegionId, RegionOriginal, RfScan,
+                RfSection,
+            };
+            let fake = fx.fake_region();
+            fake.fail_get(LongDate);
+            fake.fail_format("HH:mm");
+            fake.put_default(ShortTime, "HH:mm;H:mm");
+            fake.fail_default(LongTime);
+            app.request_rf_scan();
+            run_until_rf_scanned(&mut app, &ctx);
+            app.rf_store.record_first(
+                "TEST\\user",
+                "short_date",
+                "x",
+                RegionOriginal {
+                    value: "M/d/yyyy".into(),
+                    locale: "en-US".into(),
+                },
+            );
+            app.apply_rf_preset(RfPreset::Iso);
+            app.open_rf_custom(LongTime);
+            app.set_rf_wanted(LongTime, "HH:mm:ssT".into());
+            let rule = app.rf_row_rule(LongTime).expect("an invalid custom value");
+            assert_eq!(app.rf_pending.len(), 2, "{:?}", app.rf_pending);
+            app.active_tab = ActiveTab::RegionFormats;
+            let mut texts = Vec::new();
+            let draw = |app: &mut WinTuneApp, texts: &mut Vec<String>| {
+                for _ in 0..3 {
+                    texts.extend(drawn_texts(&frame(app, &ctx, tall_input(vec![]))));
+                }
+            };
+            let escape = |app: &mut WinTuneApp| {
+                frame(app, &ctx, tall_input(vec![key_press(egui::Key::Escape)]));
+            };
+            draw(&mut app, &mut texts);
+            // The Short time dropdown: current, default and custom entries.
+            let current = app.rf_entries(ShortTime)[0].label.clone();
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let at = text_center(&out, &current).expect("the Short time dropdown");
+            click_at(&mut app, &ctx, at);
+            draw(&mut app, &mut texts);
+            escape(&mut app);
+            // Three `…` menus, the Windows default item hovered on the first
+            // two (unusable, unreadable); the last one restores.
+            let unusable = app.tr.t_args("rf.windows_default", &[&"HH:mm;H:mm"]);
+            let unread = app.tr.t("rf.windows_default_unread");
+            for (id, item) in [
+                (ShortTime, Some(&unusable)),
+                (LongTime, Some(&unread)),
+                (ShortDate, None),
+            ] {
+                let title = rf_title(app.tr, id);
+                let menu = widget_right_of(&mut app, &ctx, &title, kit::OVERFLOW_BUTTON)
+                    .expect("no … on the row");
+                click_at(&mut app, &ctx, menu);
+                draw(&mut app, &mut texts);
+                if let Some(item) = item {
+                    let out = frame(&mut app, &ctx, tall_input(vec![]));
+                    let at = text_center(&out, item).expect("Windows default item");
+                    texts.extend(hover_texts(&mut app, &ctx, at));
+                }
+                escape(&mut app);
+            }
+            // The ISO button and Apply (a value breaks a rule), hovered.
+            for label in [app.tr.t("rf.preset.iso"), app.tr.t("tweaks.apply")] {
+                let out = frame(&mut app, &ctx, tall_input(vec![]));
+                let at = text_center(&out, &label).expect("a header or bar button");
+                texts.extend(hover_texts(&mut app, &ctx, at));
+            }
+            // Pass 2: nothing pending, Apply hovered.
+            app.discard_rf_changes();
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let apply = text_center(&out, &app.tr.t("tweaks.apply")).expect("Apply");
+            texts.extend(hover_texts(&mut app, &ctx, apply));
+            // The settings button, failing: its toast.
+            fx.set_settings_open_result(false);
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let button = text_center(&out, &app.tr.t("rf.open_settings")).expect("button");
+            click_at(&mut app, &ctx, button);
+            draw(&mut app, &mut texts);
+            // A search nothing matches, then no scan yet.
+            app.rf_search = "nothing like it".into();
+            draw(&mut app, &mut texts);
+            app.rf_search.clear();
+            let scan = app.rf_scan.take().expect("scanned");
+            draw(&mut app, &mut texts);
+            // Another account, then an account check that failed, then the
+            // locale unknown.
+            let wrong = AccountCheck::Different {
+                process: "PC\\Admin".into(),
+                session: "PC\\Ana".into(),
+            };
+            let unknown = AccountCheck::Unknown("no session".into());
+            for account in [wrong.clone(), unknown.clone()] {
+                app.rf_scan = Some(RfScan {
+                    account,
+                    ..scan.clone()
+                });
+                draw(&mut app, &mut texts);
+            }
+            app.rf_scan = Some(RfScan {
+                locale: Err(ApiError { code: 5 }),
+                ..scan.clone()
+            });
+            draw(&mut app, &mut texts);
+            // The display name failed: the locale alone.
+            app.rf_scan = Some(scan);
+            fake.fail_display();
+            app.request_rf_scan();
+            run_until_rf_scanned(&mut app, &ctx);
+            draw(&mut app, &mut texts);
+            let tr = app.tr;
+            let mut positive = vec![
+                tr.t("nav.region_formats"),
+                tr.t("rf.subtitle"),
+                tr.t("rf.header_note"),
+                tr.t("rf.preset.iso"),
+                tr.t("rf.preset.iso_hover"),
+                tr.t("rf.preset.defaults"),
+                tr.t_args("rf.locale_card", &[&"French (France)", &"fr-FR"]),
+                tr.t_args("rf.locale_card_name_only", &[&"fr-FR"]),
+                tr.t("rf.locale_unknown"),
+                tr.t("rf.open_settings"),
+                tr.t("rf.open_settings_failed"),
+                tr.t("rf.custom"),
+                tr.t_args("rf.current", &[&""]),
+                tr.t_args("rf.default_entry", &[&""]),
+                unusable,
+                unread,
+                tr.t("rf.preview_error"),
+                tr.t_args("rf.saved_under", &[&"en-US"]),
+                tr.t("tweaks.restore_original"),
+                tr.t("rf.pill.not_applied"),
+                tr.t("rf.search"),
+                tr.t("rf.scanning"),
+                tr.t("rf.no_match"),
+                tr.t_args("rf.pending", &[&2]),
+                tr.t("tweaks.discard"),
+                tr.t("rf.up_to_date"),
+                tr.t("rf.nothing_to_apply"),
+                tr.t("rf.apply_blocked_invalid"),
+                tr.t("rf.default_unusable"),
+                tr.t_args("rf.default_unreadable", &[&5]),
+                rf_rule(tr, rule),
+                rf_problem(tr, &account_problem(&wrong).unwrap()),
+                rf_problem(tr, &account_problem(&unknown).unwrap()),
+            ];
+            positive.extend(RfSection::ALL.map(|s| rf_section(tr, s)));
+            positive.extend(RegionId::ALL.map(|id| rf_title(tr, id)));
+            positive.retain(|t| !t.is_empty());
+            for drawn in positive {
+                assert!(
+                    texts.iter().any(|t| t.contains(&drawn)),
+                    "{drawn:?} not drawn on Region formats: {texts:?}"
+                );
+            }
+            for (key, value) in &english_only {
+                assert!(
+                    !texts.iter().any(|t| t == *value),
+                    "the Region formats page draws English-only text {value:?} (key {key})"
+                );
+            }
+            app.rf_store = Default::default();
+            app.rf_scan_needed = false;
             app.active_tab = ActiveTab::Home;
         }
 

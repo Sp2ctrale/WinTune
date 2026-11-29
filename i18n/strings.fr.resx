@@ -2508,4 +2508,79 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   <data name="rf.failure.store" xml:space="preserve">
     <value>Le changement est fait, mais les valeurs d'origine n'ont pas pu être mises à jour : {0}</value>
   </data>
+  <data name="nav.region_formats" xml:space="preserve">
+    <value>Formats régionaux</value>
+  </data>
+  <data name="rf.subtitle" xml:space="preserve">
+    <value>Dates, heures, nombres et monnaie, chaque format avec une annulation.</value>
+  </data>
+  <data name="rf.header_note" xml:space="preserve">
+    <value>Les changements s'appliquent quand vous cliquez sur Appliquer. Les programmes déjà ouverts ne les affichent parfois qu'après un redémarrage.</value>
+  </data>
+  <data name="rf.preset.iso" xml:space="preserve">
+    <value>ISO 8601</value>
+  </data>
+  <data name="rf.preset.iso_hover" xml:space="preserve">
+    <value>Les semaines ISO supposent le calendrier grégorien</value>
+  </data>
+  <data name="rf.preset.defaults" xml:space="preserve">
+    <value>Valeurs par défaut du format</value>
+  </data>
+  <data name="rf.locale_card" xml:space="preserve">
+    <value>Format régional : {0} ({1})</value>
+  </data>
+  <data name="rf.locale_card_name_only" xml:space="preserve">
+    <value>Format régional : {0}</value>
+  </data>
+  <data name="rf.locale_unknown" xml:space="preserve">
+    <value>Format régional : inconnu</value>
+  </data>
+  <data name="rf.open_settings" xml:space="preserve">
+    <value>Ouvrir les paramètres de région de Windows</value>
+  </data>
+  <data name="rf.open_settings_failed" xml:space="preserve">
+    <value>Windows n'a pas pu ouvrir les Paramètres</value>
+  </data>
+  <data name="rf.custom" xml:space="preserve">
+    <value>Personnalisé…</value>
+  </data>
+  <data name="rf.current" xml:space="preserve">
+    <value>Actuel : {0}</value>
+  </data>
+  <data name="rf.default_entry" xml:space="preserve">
+    <value>Par défaut de Windows : {0}</value>
+  </data>
+  <data name="rf.windows_default" xml:space="preserve">
+    <value>Valeur par défaut de Windows ({0})</value>
+  </data>
+  <data name="rf.windows_default_unread" xml:space="preserve">
+    <value>Valeur par défaut de Windows</value>
+  </data>
+  <data name="rf.preview_error" xml:space="preserve">
+    <value>Windows ne peut pas afficher ce format</value>
+  </data>
+  <data name="rf.saved_under" xml:space="preserve">
+    <value>(enregistré sous {0})</value>
+  </data>
+  <data name="rf.pill.not_applied" xml:space="preserve">
+    <value>Non appliqué</value>
+  </data>
+  <data name="rf.search" xml:space="preserve">
+    <value>Rechercher un format</value>
+  </data>
+  <data name="rf.scanning" xml:space="preserve">
+    <value>Lecture de vos formats…</value>
+  </data>
+  <data name="rf.no_match" xml:space="preserve">
+    <value>Aucun format ne correspond à votre recherche.</value>
+  </data>
+  <data name="rf.pending" xml:space="preserve">
+    <value>{0} changement(s) non appliqué(s)</value>
+  </data>
+  <data name="rf.up_to_date" xml:space="preserve">
+    <value>Tous les changements sont appliqués</value>
+  </data>
+  <data name="rf.nothing_to_apply" xml:space="preserve">
+    <value>Rien à appliquer</value>
+  </data>
 </root>

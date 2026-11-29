@@ -174,6 +174,7 @@ impl WinTuneApp {
             ActiveTab::Environment => tr.t("nav.environment"),
             ActiveTab::MouseKeyboard => tr.t("nav.mouse_keyboard"),
             ActiveTab::VisualEffects => tr.t("nav.visual_effects"),
+            ActiveTab::RegionFormats => tr.t("nav.region_formats"),
             _ => tr.t("nav.context_menu"),
         };
         let history = &self.history;

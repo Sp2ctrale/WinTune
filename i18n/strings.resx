@@ -2509,4 +2509,79 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="rf.failure.store" xml:space="preserve">
     <value>The change was made, but the saved originals could not be updated: {0}</value>
   </data>
+  <data name="nav.region_formats" xml:space="preserve">
+    <value>Region formats</value>
+  </data>
+  <data name="rf.subtitle" xml:space="preserve">
+    <value>Dates, times, numbers and currency, each with an undo.</value>
+  </data>
+  <data name="rf.header_note" xml:space="preserve">
+    <value>Changes apply when you press Apply. Programs that are already open may show them only after a restart.</value>
+  </data>
+  <data name="rf.preset.iso" xml:space="preserve">
+    <value>ISO 8601</value>
+  </data>
+  <data name="rf.preset.iso_hover" xml:space="preserve">
+    <value>ISO weeks need the Gregorian calendar</value>
+  </data>
+  <data name="rf.preset.defaults" xml:space="preserve">
+    <value>Format defaults</value>
+  </data>
+  <data name="rf.locale_card" xml:space="preserve">
+    <value>Regional format: {0} ({1})</value>
+  </data>
+  <data name="rf.locale_card_name_only" xml:space="preserve">
+    <value>Regional format: {0}</value>
+  </data>
+  <data name="rf.locale_unknown" xml:space="preserve">
+    <value>Regional format: unknown</value>
+  </data>
+  <data name="rf.open_settings" xml:space="preserve">
+    <value>Open Windows region settings</value>
+  </data>
+  <data name="rf.open_settings_failed" xml:space="preserve">
+    <value>Windows could not open Settings</value>
+  </data>
+  <data name="rf.custom" xml:space="preserve">
+    <value>Custom…</value>
+  </data>
+  <data name="rf.current" xml:space="preserve">
+    <value>Current: {0}</value>
+  </data>
+  <data name="rf.default_entry" xml:space="preserve">
+    <value>Windows default: {0}</value>
+  </data>
+  <data name="rf.windows_default" xml:space="preserve">
+    <value>Windows default ({0})</value>
+  </data>
+  <data name="rf.windows_default_unread" xml:space="preserve">
+    <value>Windows default</value>
+  </data>
+  <data name="rf.preview_error" xml:space="preserve">
+    <value>Windows can't show this format</value>
+  </data>
+  <data name="rf.saved_under" xml:space="preserve">
+    <value>(saved under {0})</value>
+  </data>
+  <data name="rf.pill.not_applied" xml:space="preserve">
+    <value>Not applied</value>
+  </data>
+  <data name="rf.search" xml:space="preserve">
+    <value>Search formats</value>
+  </data>
+  <data name="rf.scanning" xml:space="preserve">
+    <value>Reading your formats…</value>
+  </data>
+  <data name="rf.no_match" xml:space="preserve">
+    <value>No format matches your search.</value>
+  </data>
+  <data name="rf.pending" xml:space="preserve">
+    <value>{0} changes not applied</value>
+  </data>
+  <data name="rf.up_to_date" xml:space="preserve">
+    <value>All changes applied</value>
+  </data>
+  <data name="rf.nothing_to_apply" xml:space="preserve">
+    <value>Nothing to apply</value>
+  </data>
 </root>

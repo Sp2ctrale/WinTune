@@ -68,7 +68,7 @@ impl WinTuneApp {
     pub(super) fn show_history_page(&mut self, ctx: &egui::Context) {
         let title = self.tr.t("nav.history");
         Self::page_panel(ctx, |ui| {
-            kit::page_header(ui, &[], &title, None, |_| {});
+            kit::page_header(ui, &["WinTune", &title], &title, None, |_| {});
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.show_originals(ui);
                 self.show_operations(ui);

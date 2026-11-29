@@ -188,12 +188,7 @@ impl WinTuneApp {
     fn ve_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::VisualEffects).expect("search box");
         let mut search = std::mem::take(&mut self.ve_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("ve.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("ve.search"));
         self.ve_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -302,14 +297,15 @@ impl WinTuneApp {
             hover: None,
         }
         .show(ui, |ui| {
-            if let Some(value) = self.ve_control(ui, id, shown, reason.as_deref()) {
-                action = Some(RowAction::Set(value));
-            }
+            // The `…` sits in the same column on every row, then the control.
             let salt = format!("ve_{}", id.key());
             match kit::overflow_menu(ui, &salt, &more, &more_for, &items) {
                 Some(0) => action = Some(RowAction::Set(default)),
                 Some(_) => action = Some(RowAction::Restore),
                 None => {}
+            }
+            if let Some(value) = self.ve_control(ui, id, shown, reason.as_deref()) {
+                action = Some(RowAction::Set(value));
             }
             if pending {
                 kit::pill(ui, &not_applied, PillKind::Accent);

@@ -59,11 +59,11 @@ impl WinTuneApp {
             ui.add_space(space::M);
 
             ui.horizontal(|ui| {
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut self.gallery_search_query)
-                        .id(super::polish::search_box_id(ActiveTab::Gallery).expect("search box"))
-                        .hint_text(tr.t("icons.search"))
-                        .desired_width(kit::SEARCH_WIDTH),
+                let search = kit::search_box(
+                    ui,
+                    super::polish::search_box_id(ActiveTab::Gallery).expect("search box"),
+                    &mut self.gallery_search_query,
+                    &tr.t("icons.search"),
                 );
                 self.focus_search_if_requested(&search);
                 kit::segmented(ui, &mut self.gallery_category, &options);
@@ -176,9 +176,13 @@ mod tests {
         let rows: std::collections::BTreeSet<i32> =
             centers.iter().map(|c| c.y.round() as i32).collect();
         assert!(rows.len() >= 2, "the test needs two rows: {centers:?}");
+        // The slots stretch to fill the row: the pitch is the distance
+        // between the first two labels of the first row, at least a slot.
         let origin = centers[0].x;
+        let pitch = centers[1].x - origin;
+        assert!(pitch >= GALLERY_CELL.x - 0.5, "pitch {pitch}: {centers:?}");
         for c in &centers {
-            let offset = (c.x - origin) / GALLERY_CELL.x;
+            let offset = (c.x - origin) / pitch;
             assert!(
                 (offset - offset.round()).abs() < 0.01,
                 "label off the column grid: {centers:?}"
@@ -246,7 +250,8 @@ mod tests {
         fn walk(shape: &egui::epaint::Shape, min_width: f32, n: &mut usize) {
             match shape {
                 egui::epaint::Shape::Rect(r)
-                    if (r.rect.size() - (GALLERY_CELL - egui::vec2(8.0, 8.0))).length() < 0.5
+                    if (r.rect.height() - (GALLERY_CELL.y - 8.0)).abs() < 0.5
+                        && r.rect.width() >= GALLERY_CELL.x - 8.5
                         && r.stroke.width >= min_width =>
                 {
                     *n += 1

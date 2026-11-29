@@ -4,15 +4,17 @@ use super::kit::{self, radius, space, text_size};
 use crate::gallery::IconGallery;
 use eframe::egui::{self, RichText, Sense, Stroke};
 
-/// Size of one grid slot; the card inside leaves a gap around it.
+/// Least size of one grid slot; the card inside leaves a gap around it. The
+/// slots stretch so a row fills the width.
 pub(super) const GALLERY_CELL: egui::Vec2 = egui::vec2(130.0, 98.0);
 pub(super) const GALLERY_GAP: f32 = 8.0;
 
-/// The card rect for column `col` of a row starting at `row_min`.
-pub(super) fn gallery_cell_rect(row_min: egui::Pos2, col: usize) -> egui::Rect {
+/// The card rect for column `col` of a row starting at `row_min`, with
+/// slots `cell_width` wide.
+pub(super) fn gallery_cell_rect(row_min: egui::Pos2, col: usize, cell_width: f32) -> egui::Rect {
     egui::Rect::from_min_size(
-        row_min + egui::vec2(col as f32 * GALLERY_CELL.x, 0.0),
-        GALLERY_CELL - egui::vec2(GALLERY_GAP, GALLERY_GAP),
+        row_min + egui::vec2(col as f32 * cell_width, 0.0),
+        egui::vec2(cell_width, GALLERY_CELL.y) - egui::vec2(GALLERY_GAP, GALLERY_GAP),
     )
 }
 
@@ -32,7 +34,11 @@ pub(super) fn icon_grid(
     id_salt: &str,
     interactive: bool,
 ) -> Option<String> {
-    let cols = ((ui.available_width() / GALLERY_CELL.x).floor() as usize).max(1);
+    // As many slots as fit, then stretched to the full width (the last
+    // card's gap is the row's right margin, so it is given back).
+    let avail = ui.available_width() + GALLERY_GAP;
+    let cols = ((avail / GALLERY_CELL.x).floor() as usize).max(1);
+    let cell_width = (avail / cols as f32).max(GALLERY_CELL.x);
     let total_rows = names.len().div_ceil(cols);
     let mut chosen: Option<String> = None;
 
@@ -43,13 +49,13 @@ pub(super) fn icon_grid(
         |ui, row_range| {
             for row in row_range {
                 let (row_rect, _) = ui.allocate_exact_size(
-                    egui::vec2(cols as f32 * GALLERY_CELL.x, GALLERY_CELL.y),
+                    egui::vec2(cols as f32 * cell_width - GALLERY_GAP, GALLERY_CELL.y),
                     Sense::hover(),
                 );
                 let start = row * cols;
                 let end = (start + cols).min(names.len());
                 for (col, name) in names[start..end].iter().enumerate() {
-                    let cell = gallery_cell_rect(row_rect.min, col);
+                    let cell = gallery_cell_rect(row_rect.min, col, cell_width);
                     let is_current = current.is_some_and(|c| c == name);
                     if icon_card(ui, ctx, gallery, cell, name, is_current, interactive) {
                         chosen = Some(name.clone());

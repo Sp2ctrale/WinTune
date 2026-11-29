@@ -11,6 +11,10 @@ const ROW_HEIGHT: f32 = 36.0;
 const ICON_SIZE: f32 = 48.0;
 /// Width of the text boxes of the rule detail.
 const FIELD_WIDTH: f32 = 260.0;
+/// Starting width of the rule list.
+const LIST_WIDTH: f32 = 300.0;
+/// Widths the user may drag the rule list to.
+const LIST_WIDTH_RANGE: std::ops::RangeInclusive<f32> = 240.0..=360.0;
 /// Launch command of a new "Run" rule.
 const DEFAULT_LAUNCH_COMMAND: &str = "\"%1\" %*";
 /// Command of a newly enabled "Run as administrator" entry.
@@ -72,7 +76,7 @@ fn text_row(
         hover: None,
     }
     .show(ui, |ui| {
-        let mut edit = egui::TextEdit::singleline(value).desired_width(FIELD_WIDTH);
+        let mut edit = kit::field(ui, value, FIELD_WIDTH);
         if let Some(id) = id {
             edit = edit.id(id);
         }
@@ -337,9 +341,12 @@ impl WinTuneApp {
         let p = kit::current_palette(ctx);
         let tr = self.tr;
 
+        // The user may resize the list, within these bounds; its content
+        // never widens it (each row is laid out within the panel's width).
         egui::SidePanel::left("extensions_master_list")
             .resizable(true)
-            .default_width(300.0)
+            .default_width(LIST_WIDTH)
+            .width_range(LIST_WIDTH_RANGE)
             .frame(egui::Frame::none().fill(p.page).inner_margin(Margin {
                 left: space::L,
                 right: space::L,
@@ -349,28 +356,33 @@ impl WinTuneApp {
             .show(ctx, |ui| {
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     // The add row sits at the bottom; the list takes the rest.
+                    // The field takes what the button, measured, leaves.
                     let mut add = false;
-                    ui.horizontal(|ui| {
-                        let width = (ui.available_width() - 80.0).max(60.0);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.new_ext_input)
-                                .hint_text(tr.t("assoc.add_hint"))
-                                .desired_width(width),
-                        );
-                        add = ui.button(tr.t("assoc.add")).clicked();
-                    });
+                    let row_width = ui.available_width();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(row_width, kit::BUTTON_HEIGHT),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            add = ui.add(kit::secondary_button(&tr.t("assoc.add"))).clicked();
+                            let width = ui.available_width().max(0.0);
+                            ui.add(
+                                kit::field(ui, &mut self.new_ext_input, width)
+                                    .hint_text(tr.t("assoc.add_hint")),
+                            );
+                        },
+                    );
                     if add {
                         self.add_extension_from_input();
                     }
                     ui.add_space(space::S);
 
                     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                        let search = ui.add(
-                            egui::TextEdit::singleline(&mut self.ext_search_query)
-                                .id(super::polish::search_box_id(ActiveTab::Associations)
-                                    .expect("search box"))
-                                .hint_text(tr.t("assoc.search"))
-                                .desired_width(f32::INFINITY),
+                        let search = kit::search_box(
+                            ui,
+                            super::polish::search_box_id(ActiveTab::Associations)
+                                .expect("search box"),
+                            &mut self.ext_search_query,
+                            &tr.t("assoc.search"),
                         );
                         self.focus_search_if_requested(&search);
                         ui.add_space(space::S);
@@ -875,6 +887,50 @@ mod tests {
             events,
             ..Default::default()
         }
+    }
+
+    /// The rule list's rect as egui keeps it.
+    fn list_rect(ctx: &egui::Context) -> egui::Rect {
+        egui::containers::panel::PanelState::load(ctx, egui::Id::new("extensions_master_list"))
+            .expect("the list was drawn")
+            .rect
+    }
+
+    fn list_width(ctx: &egui::Context) -> f32 {
+        list_rect(ctx).width()
+    }
+
+    #[test]
+    fn the_rule_list_keeps_its_width_in_french_and_back_in_english() {
+        let fx = TempIcons::new(&["foo"]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app_with_rules(&ctx, &[".foo", ".bar"]);
+        app.active_tab = ActiveTab::Associations;
+        app.set_language("fr");
+        frame(&mut app, &ctx, page_input(vec![]));
+        let first = list_width(&ctx);
+        for _ in 0..100 {
+            frame(&mut app, &ctx, page_input(vec![]));
+        }
+        assert!(
+            (list_width(&ctx) - first).abs() < 0.5,
+            "the list grew from {first} to {}",
+            list_width(&ctx)
+        );
+        assert!(first <= LIST_WIDTH + 0.5, "{first}");
+        // The add row fits: its button ends inside the list.
+        let out = frame(&mut app, &ctx, page_input(vec![]));
+        let add = text_center(&out, &app.tr.t("assoc.add")).expect("the add button");
+        let list = list_rect(&ctx);
+        assert!(
+            add.x < list.right(),
+            "the add button at {add:?} is past the list {list:?}"
+        );
+        app.set_language("en");
+        for _ in 0..10 {
+            frame(&mut app, &ctx, page_input(vec![]));
+        }
+        assert!((list_width(&ctx) - first).abs() < 0.5);
     }
 
     fn click_text(app: &mut WinTuneApp, ctx: &egui::Context, text: &str) {

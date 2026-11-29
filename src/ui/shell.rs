@@ -345,6 +345,95 @@ mod tests {
     }
 
     #[test]
+    fn at_the_minimum_size_no_nav_item_overlaps_settings_and_all_are_reachable() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.active_tab = ActiveTab::Settings;
+        let input = |events| RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::from(super::super::MIN_WINDOW_SIZE),
+            )),
+            events,
+            ..Default::default()
+        };
+        frame(&mut app, &ctx, input(vec![]));
+        let out = frame(&mut app, &ctx, input(vec![]));
+        // The sidebar's own text shapes, with the clip they are drawn in.
+        let nav_right = kit::nav_width(super::super::MIN_WINDOW_SIZE[0]);
+        let shapes = |out: &egui::FullOutput, label: &str| -> Vec<(egui::Rect, egui::Rect)> {
+            out.shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some((t.visual_bounding_rect(), c.clip_rect))
+                    }
+                    _ => None,
+                })
+                .filter(|(r, _)| r.right() <= nav_right)
+                .collect()
+        };
+        let settings_label = app.tr.t("nav.settings");
+        let (settings, _) = shapes(&out, &settings_label)[0];
+        assert!(settings.bottom() <= super::super::MIN_WINDOW_SIZE[1]);
+        let labels: Vec<String> = [
+            "nav.home",
+            "nav.associations",
+            "nav.explorer",
+            "nav.start",
+            "nav.context_menu",
+            "nav.startup",
+            "nav.environment",
+            "nav.mouse_keyboard",
+            "nav.visual_effects",
+            "nav.region_formats",
+            "nav.icons",
+            "nav.history",
+            "nav.group.customize",
+            "nav.group.tools",
+        ]
+        .iter()
+        .map(|k| app.tr.t(k))
+        .collect();
+        for label in &labels {
+            for (rect, clip) in shapes(&out, label) {
+                let shown = rect.intersect(clip);
+                assert!(
+                    !shown.is_positive() || shown.bottom() <= settings.top(),
+                    "{label} is drawn over Settings ({shown:?} / {settings:?})"
+                );
+            }
+        }
+        // History is the last item: the wheel over the sidebar brings it in.
+        let history = app.tr.t("nav.history");
+        let fully_shown = |out: &egui::FullOutput| {
+            shapes(out, &history)
+                .iter()
+                .any(|(r, clip)| clip.contains_rect(*r))
+        };
+        let mut out = out;
+        for _ in 0..10 {
+            if fully_shown(&out) {
+                break;
+            }
+            out = frame(
+                &mut app,
+                &ctx,
+                input(vec![
+                    Event::PointerMoved(egui::pos2(100.0, 300.0)),
+                    Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -200.0),
+                        modifiers: Default::default(),
+                    },
+                ]),
+            );
+        }
+        assert!(fully_shown(&out), "History cannot be scrolled into view");
+    }
+
+    #[test]
     fn the_context_menu_page_opens_from_the_nav() {
         let fx = TempIcons::new(&[]);
         let ctx = egui::Context::default();

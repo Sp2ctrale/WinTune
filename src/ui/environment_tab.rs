@@ -158,12 +158,7 @@ impl WinTuneApp {
     fn env_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::Environment).expect("search box");
         let mut search = std::mem::take(&mut self.env_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("env.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("env.search"));
         self.env_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -273,6 +268,7 @@ impl WinTuneApp {
                         hover: None,
                     }
                     .show(ui, |ui| {
+                        kit::overflow_slot(ui);
                         kit::pill(ui, &tr.t("env.pill.will_remove"), PillKind::Accent);
                     });
                 }
@@ -421,11 +417,9 @@ impl WinTuneApp {
         let (browse_label, add_label) = (tr.t("env.browse"), tr.t("env.path.add"));
         let (mut browse, mut add) = (false, false);
         ui.horizontal(|ui| {
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut text)
-                    .hint_text(tr.t("env.path.add_hint"))
-                    .desired_width((ui.available_width() - ADD_BUTTONS_WIDTH).max(160.0)),
-            );
+            let width = (ui.available_width() - ADD_BUTTONS_WIDTH).max(160.0);
+            let field =
+                ui.add(kit::field(ui, &mut text, width).hint_text(tr.t("env.path.add_hint")));
             browse = ui.add(secondary_button(&browse_label)).clicked();
             let resp = ui.add_enabled(problem.is_none(), primary_button(p, &add_label));
             add = match &problem {

@@ -455,14 +455,18 @@ impl WinTuneApp {
     fn tweaks_search(&mut self, ui: &mut egui::Ui) {
         let tr = self.tr;
         ui.horizontal(|ui| {
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut self.tweak_search)
-                    .id(super::polish::search_box_id(ActiveTab::Tweaks).expect("search box"))
-                    .hint_text(tr.t("tweaks.search"))
-                    .desired_width(kit::SEARCH_WIDTH),
+            let search = kit::search_box(
+                ui,
+                super::polish::search_box_id(ActiveTab::Tweaks).expect("search box"),
+                &mut self.tweak_search,
+                &tr.t("tweaks.search"),
             );
             self.focus_search_if_requested(&search);
-            if !self.tweak_search.is_empty() && ui.button(tr.t("tweaks.clear")).clicked() {
+            if !self.tweak_search.is_empty()
+                && ui
+                    .add(kit::secondary_button(&tr.t("tweaks.clear")))
+                    .clicked()
+            {
                 self.tweak_search.clear();
             }
         });
@@ -533,27 +537,29 @@ impl WinTuneApp {
 
         let mut changed = false;
         let mut restore = false;
-        kit::SettingRow {
+        let row = kit::SettingRow {
             icon: None,
             title: &title,
             description: Some(&description),
             hover: None,
-        }
-        .show_with_note(
-            ui,
-            &refresh_label(tr, tweak.refresh),
-            &refresh_hint(tr, tweak.refresh),
-            |ui| {
-                changed = kit::toggle_enabled(ui, &mut wanted, toggle_reason.as_deref()).changed();
-                if has_backup {
-                    let items = [kit::MenuItem {
-                        label: &restore_label,
-                        enabled: menu_reason.is_none(),
-                        disabled_hint: menu_reason.as_deref(),
-                    }];
-                    let salt = format!("tweak_menu_{}", tweak.id);
-                    restore = kit::overflow_menu(ui, &salt, &more, &more_for, &items) == Some(0);
-                }
+        };
+        // Right to left: the `…` column (empty without a saved original),
+        // the toggle, then the pills.
+        let trailing = |ui: &mut egui::Ui| {
+            if has_backup {
+                let items = [kit::MenuItem {
+                    label: &restore_label,
+                    enabled: menu_reason.is_none(),
+                    disabled_hint: menu_reason.as_deref(),
+                }];
+                let salt = format!("tweak_menu_{}", tweak.id);
+                restore = kit::overflow_menu(ui, &salt, &more, &more_for, &items) == Some(0);
+            } else {
+                kit::overflow_slot(ui);
+            }
+            changed = kit::toggle_enabled(ui, &mut wanted, toggle_reason.as_deref()).changed();
+            {
+                // The pills, right to left.
                 if let Some(hint) = &custom_hint {
                     kit::pill(ui, &tr.t("tweaks.pill.custom"), PillKind::Warning)
                         .on_hover_text(hint);
@@ -576,8 +582,20 @@ impl WinTuneApp {
                     };
                     kit::pill(ui, &label, PillKind::Accent);
                 }
-            },
-        );
+            }
+        };
+        // "Visible: now" is what a setting does by default: only the other
+        // cases get the extra line.
+        if matches!(tweak.refresh, Refresh::Live) {
+            row.show(ui, trailing);
+        } else {
+            row.show_with_note(
+                ui,
+                &refresh_label(tr, tweak.refresh),
+                &refresh_hint(tr, tweak.refresh),
+                trailing,
+            );
+        }
 
         if changed {
             if wanted == current_on && !custom {
@@ -986,6 +1004,8 @@ mod tests {
         let mut app = tweaks_app(&fx, &ctx);
         app.env.is_windows_11 = false;
 
+        // The second frame: the rows have measured their text by then.
+        frame(&mut app, &ctx, tall_input(vec![]));
         let out = frame(&mut app, &ctx, tall_input(vec![]));
         let description = messages::tweak_description(app.tr, "taskbar_left");
         let row = text_center(&out, &description).expect("row drawn");

@@ -278,12 +278,7 @@ impl WinTuneApp {
     fn rf_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::RegionFormats).expect("search box");
         let mut search = std::mem::take(&mut self.rf_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("rf.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("rf.search"));
         self.rf_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -526,7 +521,7 @@ impl WinTuneApp {
 }
 
 /// One format: title, description and note on the left; then, right to
-/// left, the control, the `…` menu and the "Not applied" pill.
+/// left, the `…` menu, the control and the "Not applied" pill.
 fn rf_row(tr: crate::i18n::Tr, ui: &mut egui::Ui, row: &RowModel) -> Option<RowAction> {
     let mut items = vec![kit::MenuItem {
         label: &row.default_label,
@@ -552,14 +547,15 @@ fn rf_row(tr: crate::i18n::Tr, ui: &mut egui::Ui, row: &RowModel) -> Option<RowA
 
     let mut action = None;
     let trailing = |ui: &mut egui::Ui| {
-        if let Some(a) = rf_control(tr, ui, row) {
-            action = Some(a);
-        }
+        // The `…` sits in the same column on every row, then the control.
         let salt = format!("rf_more_{}", row.id.key());
         match kit::overflow_menu(ui, &salt, &more, &more_for, &items) {
             Some(0) => action = row.default_value.clone().map(RowAction::Choose),
             Some(_) => action = Some(RowAction::Restore),
             None => {}
+        }
+        if let Some(a) = rf_control(tr, ui, row) {
+            action = Some(a);
         }
         if row.pending {
             kit::pill(ui, &not_applied, PillKind::Accent);

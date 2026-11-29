@@ -87,8 +87,41 @@ pub fn toggle_enabled(ui: &mut Ui, on: &mut bool, disabled_reason: Option<&str>)
     response
 }
 
-/// Width of a `slider`'s track.
+/// Width of a `slider`'s track when its row has room.
 pub const SLIDER_WIDTH: f32 = 160.0;
+/// Least width a `slider`'s track shrinks to in a crowded setting row.
+pub const SLIDER_MIN_WIDTH: f32 = 100.0;
+
+/// Paints a Windows 11 slider over the track egui laid out (and left
+/// invisible): a 4 pt rail, the part left of the knob in accent, and a
+/// round knob with an accent center that grows under the pointer.
+fn paint_slider(ui: &Ui, response: &Response, fraction: f32, enabled: bool) {
+    let rect = response.rect;
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let p = current_palette(ui.ctx());
+    // egui maps the pointer over the track shrunk by this radius.
+    let reach = rect.x_range().shrink(rect.height() / 2.5);
+    let x = egui::lerp(reach, fraction.clamp(0.0, 1.0));
+    let y = rect.center().y;
+    let rail = Rect::from_min_max(pos2(rect.left(), y - 2.0), pos2(rect.right(), y + 2.0));
+    let (fill, rail_color) = if enabled {
+        (p.accent, p.text_disabled)
+    } else {
+        (p.text_disabled, p.border)
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rail, Rounding::same(2.0), rail_color);
+    let filled = Rect::from_min_max(rail.min, pos2(x, rail.max.y));
+    painter.rect_filled(filled, Rounding::same(2.0), fill);
+    painter.circle(pos2(x, y), 10.0, p.surface, Stroke::new(1.0_f32, p.border));
+    let hot = enabled && (response.hovered() || response.dragged());
+    painter.circle_filled(pos2(x, y), if hot { 7.0 } else { 5.0 }, fill);
+    if enabled && response.has_focus() {
+        painter.circle_stroke(pos2(x, y), 12.0, Stroke::new(2.0_f32, p.accent));
+    }
+}
 
 /// A horizontal slider over `(min, max, step)`, with `label` (the value as
 /// the page words it) right of the track. The knob moves a copy clamped into
@@ -105,12 +138,30 @@ pub fn slider(
     let (min, max, step) = spec;
     let enabled = disabled_reason.is_none();
     let mut local = (*value).clamp(min, max);
+    let width = super::surfaces::fitted_width(ui, SLIDER_WIDTH, SLIDER_MIN_WIDTH);
     let track = |ui: &mut Ui, local: &mut u32| {
-        ui.spacing_mut().slider_width = SLIDER_WIDTH;
+        ui.spacing_mut().slider_width = width;
+        // egui only lays the track out and handles input; `paint_slider`
+        // draws it.
+        let v = ui.visuals_mut();
+        for w in [
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.noninteractive,
+        ] {
+            w.bg_fill = Color32::TRANSPARENT;
+            w.fg_stroke = Stroke::NONE;
+        }
+        v.selection.stroke = Stroke::NONE;
         let slider = egui::Slider::new(local, min..=max)
             .show_value(false)
+            .trailing_fill(false)
             .step_by(f64::from(step.max(1)));
-        ui.add_enabled(enabled, slider)
+        let r = ui.add_enabled(enabled, slider);
+        let span = (max - min).max(1) as f32;
+        paint_slider(ui, &r, (*local - min) as f32 / span, enabled);
+        r
     };
     let text = |ui: &mut Ui| {
         ui.add_enabled(
@@ -118,15 +169,18 @@ pub fn slider(
             egui::Label::new(RichText::new(label).size(text_size::BODY)),
         );
     };
-    // The track first, then its label, in either direction of the parent.
+    // The track first, then its label, in either direction of the parent;
+    // a gap on the label's far side keeps it off the next control.
     let mut response = ui
         .scope(|ui| {
             if ui.layout().prefer_right_to_left() {
+                ui.add_space(space::S);
                 text(ui);
                 track(ui, &mut local)
             } else {
                 let r = track(ui, &mut local);
                 text(ui);
+                ui.add_space(space::S);
                 r
             }
         })
@@ -167,10 +221,17 @@ fn kind_color(p: &Palette, kind: PillKind) -> Color32 {
 pub fn pill(ui: &mut Ui, text: &str, kind: PillKind) -> Response {
     let p = current_palette(ui.ctx());
     let color = kind_color(p, kind);
+    // Grey text on a grey tint is too faint: neutral pills write in the
+    // secondary text color.
+    let text_color = if kind == PillKind::Neutral {
+        p.text_secondary
+    } else {
+        color
+    };
     let galley = ui.painter().layout_no_wrap(
         text.to_owned(),
         FontId::proportional(text_size::SECONDARY),
-        color,
+        text_color,
     );
     let size = galley.size() + vec2(2.0 * space::S, 2.0 * space::XS - 2.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
@@ -182,13 +243,14 @@ pub fn pill(ui: &mut Ui, text: &str, kind: PillKind) -> Response {
             color.gamma_multiply(0.14),
             Stroke::NONE,
         );
-        painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+        painter.galley(rect.center() - galley.size() / 2.0, galley, text_color);
     }
     response
 }
 
 /// An 8 px status dot in a 16x16 slot: filled with the kind's color, or a
-/// 1 px ring when `kind` is `None` (not applied). `hover` is the hover text.
+/// 1.5 px ring in the secondary text color when `kind` is `None` (not
+/// applied). `hover` is the hover text.
 pub fn status_dot(ui: &mut Ui, kind: Option<PillKind>, hover: Option<&str>) -> Response {
     let p = current_palette(ui.ctx());
     let (rect, mut response) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
@@ -200,7 +262,7 @@ pub fn status_dot(ui: &mut Ui, kind: Option<PillKind>, hover: Option<&str>) -> R
                 painter.circle_filled(rect.center(), 4.0, color);
             }
             None => {
-                painter.circle_stroke(rect.center(), 3.5, Stroke::new(1.0_f32, p.border));
+                painter.circle_stroke(rect.center(), 3.25, Stroke::new(1.5_f32, p.text_secondary));
             }
         }
     }
@@ -365,6 +427,13 @@ pub struct MenuItem<'a> {
 /// Size of the `…` button of an `overflow_menu`.
 pub const OVERFLOW_BUTTON: egui::Vec2 = egui::vec2(28.0, 28.0);
 
+/// The empty place of an `overflow_menu`, for a setting row that has
+/// nothing in it: the `…` column stays in the same place on every row.
+/// It is only space: no widget answers there.
+pub fn overflow_slot(ui: &mut Ui) {
+    ui.allocate_space(OVERFLOW_BUTTON);
+}
+
 /// Draws one menu entry and says whether the user clicked it. A disabled
 /// entry is greyed out, shows its hint on hover and never reports a click.
 /// Shared by `overflow_menu` and `dropdown`.
@@ -463,10 +532,22 @@ pub(super) fn action_button(ui: &mut Ui, text: &str, primary: bool) -> Response 
     paint_action_button(ui, rect, response, text, primary, galley)
 }
 
-/// `action_button` with a stable id, so callers can ask whether it has focus.
-pub(super) fn action_button_with_id(ui: &mut Ui, id: Id, text: &str, primary: bool) -> Response {
+/// The width an `action_button` showing `text` takes.
+pub(super) fn action_button_width(ui: &Ui, text: &str) -> f32 {
+    action_button_galley(ui, text, false).size().x + 2.0 * space::L
+}
+
+/// `action_button` with a stable id, so callers can ask whether it has
+/// focus, and at least `min_width` wide.
+pub(super) fn action_button_with_id(
+    ui: &mut Ui,
+    id: Id,
+    text: &str,
+    primary: bool,
+    min_width: f32,
+) -> Response {
     let galley = action_button_galley(ui, text, primary);
-    let size = vec2(galley.size().x + 2.0 * space::L, 32.0);
+    let size = vec2((galley.size().x + 2.0 * space::L).max(min_width), 32.0);
     let (_, rect) = ui.allocate_space(size);
     let response = ui.interact(rect, id, Sense::click());
     paint_action_button(ui, rect, response, text, primary, galley)

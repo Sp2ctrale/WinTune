@@ -1,7 +1,7 @@
 //! Containers: card, section, setting row, banner and empty state.
 
 use egui::{
-    pos2, vec2, Align, CursorIcon, FontFamily, FontId, Frame, Layout, Margin, Rect, Response,
+    pos2, vec2, Align, CursorIcon, FontFamily, FontId, Frame, Id, Layout, Margin, Response,
     RichText, Rounding, Sense, Stroke, Ui, WidgetInfo, WidgetType,
 };
 
@@ -82,6 +82,53 @@ pub fn section_with_action<R>(
     section_card(ui, body)
 }
 
+/// Least width a setting row keeps for its title and description: the
+/// controls on its right shrink first (see `fitted_width`).
+pub const TITLE_MIN_WIDTH: f32 = 200.0;
+/// Least height of a setting row.
+const ROW_MIN_HEIGHT: f32 = 48.0;
+
+/// What a setting row measured on its last frame, so this frame can share
+/// its width and center its two sides.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct RowFit {
+    /// Width the trailing controls take at their preferred sizes.
+    natural: f32,
+    /// How much narrower they can get, summed over the shrinkable ones.
+    slack: f32,
+    /// Height of the title block (title, description, note).
+    text_height: f32,
+}
+
+/// The squeeze of the setting row being laid out: how far (0 = not at all,
+/// 1 = to their least width) its shrinkable controls give way, and the
+/// slack they reported.
+#[derive(Clone, Copy, Debug, Default)]
+struct Squeeze {
+    factor: f32,
+    slack: f32,
+}
+
+fn squeeze_id() -> Id {
+    Id::new("kit_setting_row_squeeze")
+}
+
+/// Width of a control that may give way inside a setting row: `preferred`,
+/// or less, down to `min`, when the row lacks room for its title. Outside a
+/// setting row it is always `preferred`.
+pub(super) fn fitted_width(ui: &Ui, preferred: f32, min: f32) -> f32 {
+    let slack = (preferred - min).max(0.0);
+    ui.ctx().data_mut(
+        |d| match d.get_temp_mut_or_default::<Option<Squeeze>>(squeeze_id()) {
+            Some(s) => {
+                s.slack += slack;
+                preferred - s.factor * slack
+            }
+            None => preferred,
+        },
+    )
+}
+
 /// One line of a settings card: icon, title and description on the left, a
 /// control on the right.
 pub struct SettingRow<'a> {
@@ -118,43 +165,114 @@ impl SettingRow<'_> {
         trailing: impl FnOnce(&mut Ui) -> R,
     ) -> R {
         let p = current_palette(ui.ctx());
-        let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 48.0));
-        let result = split_row(ui, 48.0, trailing, |ui| {
-            if let Some(icon) = self.icon.and_then(|i| icon_text(ui.ctx(), i, 20.0)) {
-                ui.label(icon.color(p.text));
-                ui.add_space(space::S);
+        let ctx = ui.ctx().clone();
+        let fit_id = ui
+            .id()
+            .with(("kit_setting_row", self.title, self.description));
+        let fit = ctx.data(|d| d.get_temp::<RowFit>(fit_id));
+        let width = ui.available_width();
+        let icon = self.icon.and_then(|i| icon_text(&ctx, i, 20.0));
+        let icon_room = if icon.is_some() {
+            20.0 + space::S + ui.spacing().item_spacing.x
+        } else {
+            0.0
+        };
+        // The title keeps TITLE_MIN_WIDTH; the controls share the rest and
+        // shrink (as far as they can) when they would need more.
+        let budget = (width - icon_room - TITLE_MIN_WIDTH - space::L).max(0.0);
+        let factor = match fit {
+            Some(f) if f.natural > budget && f.slack > 0.0 => {
+                ((f.natural - budget) / f.slack).clamp(0.0, 1.0)
             }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(
-                    RichText::new(self.title)
-                        .size(text_size::BODY)
-                        .color(p.text),
-                );
-                if let Some(d) = self.description {
-                    ui.label(
-                        RichText::new(d)
-                            .size(text_size::SECONDARY)
-                            .color(p.text_secondary),
-                    );
-                }
-                if let Some((text, hover)) = note {
-                    ui.label(
-                        RichText::new(text)
-                            .size(text_size::SECONDARY)
-                            .color(p.text_secondary),
-                    )
-                    .on_hover_text(hover);
-                }
-            });
+            _ => 0.0,
+        };
+        // Both sides are centered on the taller of the row and the text.
+        let text_height = fit.map(|f| f.text_height);
+        let height = text_height.map_or(ROW_MIN_HEIGHT, |h| {
+            (h + 2.0 * space::XS).max(ROW_MIN_HEIGHT)
         });
+
+        let mut trailing_width = 0.0;
+        let mut measured_text = 0.0;
+        let mut slack = 0.0;
+        let inner = ui.allocate_ui_with_layout(
+            vec2(width, height),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                ctx.data_mut(|d| {
+                    d.insert_temp::<Option<Squeeze>>(
+                        squeeze_id(),
+                        Some(Squeeze { factor, slack: 0.0 }),
+                    )
+                });
+                let scope = ui.scope(trailing);
+                let squeeze = ctx.data_mut(|d| {
+                    d.remove_temp::<Option<Squeeze>>(squeeze_id())
+                        .flatten()
+                        .unwrap_or_default()
+                });
+                slack = squeeze.slack;
+                trailing_width = scope.response.rect.width();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if let Some(icon) = icon {
+                        ui.label(icon.color(p.text));
+                        ui.add_space(space::S);
+                    }
+                    let text_width = ui.available_width();
+                    // Without a measure yet, the text starts at the top.
+                    let block = vec2(text_width, text_height.unwrap_or(height));
+                    let text =
+                        ui.allocate_ui_with_layout(block, Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(
+                                RichText::new(self.title)
+                                    .size(text_size::BODY)
+                                    .color(p.text),
+                            );
+                            if let Some(d) = self.description {
+                                ui.label(
+                                    RichText::new(d)
+                                        .size(text_size::SECONDARY)
+                                        .color(p.text_secondary),
+                                );
+                            }
+                            if let Some((text, hover)) = note {
+                                ui.label(
+                                    RichText::new(text)
+                                        .size(text_size::SECONDARY)
+                                        .color(p.text_secondary),
+                                )
+                                .on_hover_text(hover);
+                            }
+                            ui.min_rect().height()
+                        });
+                    measured_text = text.inner;
+                });
+                scope.inner
+            },
+        );
+        let measured = RowFit {
+            natural: trailing_width + factor * slack,
+            slack,
+            text_height: measured_text,
+        };
+        let settled = fit.is_some_and(|f| {
+            (f.natural - measured.natural).abs() < 0.5
+                && (f.slack - measured.slack).abs() < 0.5
+                && (f.text_height - measured.text_height).abs() < 0.5
+        });
+        if !settled {
+            ctx.data_mut(|d| d.insert_temp(fit_id, measured));
+            ctx.request_repaint();
+        }
+        let row = inner.response.rect;
         if let Some(hover) = self.hover {
             let id = ui
                 .id()
                 .with(("setting_row_hover", self.title, row.min.y as i32));
             ui.interact(row, id, Sense::hover()).on_hover_text(hover);
         }
-        result
+        inner.inner
     }
 }
 

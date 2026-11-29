@@ -724,8 +724,7 @@ pub(super) fn hover_texts_with(
 }
 
 /// Center of the widget of exactly `size` on the row of tweak `id`, or
-/// `None` when the row has none. The row's description sits on the row's
-/// middle line, as do its trailing widgets; rows are at least 48 px apart.
+/// `None` when the row has none (see `widget_right_of`).
 pub(super) fn row_widget(
     app: &mut WinTuneApp,
     ctx: &egui::Context,
@@ -738,13 +737,17 @@ pub(super) fn row_widget(
 
 /// Center of the widget of exactly `size` right of the drawn row text
 /// `text` (a title or a description), on the same row, or `None` when the
-/// row has none. Panics when `text` is not drawn.
+/// row has none. Panics when `text` is not drawn. A setting row centers its
+/// controls on its text block from its second frame on, so two frames are
+/// drawn; the controls sit within `ROW_REACH` of any line of that block.
 pub(super) fn widget_right_of(
     app: &mut WinTuneApp,
     ctx: &egui::Context,
     text: &str,
     size: egui::Vec2,
 ) -> Option<egui::Pos2> {
+    const ROW_REACH: f32 = 40.0;
+    frame(app, ctx, tall_input(vec![]));
     let out = frame(app, ctx, tall_input(vec![]));
     let at = text_center(&out, text)
         .unwrap_or_else(|| panic!("{text:?} not drawn: {:?}", drawn_texts(&out)));
@@ -755,7 +758,7 @@ pub(super) fn widget_right_of(
             .flat_map(|(_, widgets)| widgets.iter())
             .filter(|w| w.rect.size() == size && w.rect.center().x > at.x)
             .map(|w| w.rect.center())
-            .filter(|c| (c.y - at.y).abs() < 24.0)
+            .filter(|c| (c.y - at.y).abs() < ROW_REACH)
             .min_by(|a, b| (a.y - at.y).abs().total_cmp(&(b.y - at.y).abs()))
     })
 }

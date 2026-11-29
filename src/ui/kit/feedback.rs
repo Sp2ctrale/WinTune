@@ -6,7 +6,7 @@ use egui::{
     Modifiers, Order, RichText, Rounding, Sense, Shadow, Stroke, Ui,
 };
 
-use super::controls::action_button_with_id;
+use super::controls::{action_button_width, action_button_with_id};
 use super::fonts::semibold;
 use super::icons::icon_text;
 use super::surfaces::split_row;
@@ -17,6 +17,10 @@ pub const TOAST_SECONDS: f64 = 4.0;
 const MAX_TOASTS: usize = 3;
 const TOAST_WIDTH: f32 = 320.0;
 const CLEAR_ALL_ID: &str = "wintune_toasts_clear_all";
+/// Inner margin of a dialog, also the padding of its button band.
+const DIALOG_MARGIN: f32 = space::XL;
+/// Least width of a dialog button.
+const BUTTON_MIN_WIDTH: f32 = 120.0;
 
 pub enum ActionBarState<'a> {
     Idle,
@@ -300,13 +304,56 @@ pub fn dialog_buttons(ui: &mut Ui, id: &str, confirm: &str, cancel: &str) -> Opt
         tab || back
     });
 
-    let (confirm_r, cancel_r) = ui
-        .horizontal(|ui| {
-            let confirm_r = action_button_with_id(ui, confirm_id, confirm, true);
-            let cancel_r = action_button_with_id(ui, cancel_id, cancel, false);
-            (confirm_r, cancel_r)
-        })
-        .inner;
+    // A footer band in the page color across the dialog's bottom, as in
+    // Windows 11: it fills the dialog's margins, so it must come last.
+    let p = current_palette(ui.ctx());
+    let band = ui.painter().add(egui::Shape::Noop);
+    let top = ui.cursor().top();
+    ui.add_space(DIALOG_MARGIN);
+    // Equal-width buttons, right-aligned, the primary one first.
+    let width = BUTTON_MIN_WIDTH
+        .max(action_button_width(ui, confirm))
+        .max(action_button_width(ui, cancel));
+    // Laid out at fixed places but created confirm first, so egui's own
+    // Tab order matches the reading order.
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    let gap = ui.spacing().item_spacing.x;
+    let cancel_rect = egui::Rect::from_min_size(
+        egui::pos2(row.right() - width, row.top()),
+        vec2(width, 32.0),
+    );
+    let confirm_rect = cancel_rect.translate(vec2(-(width + gap), 0.0));
+    let mut button = |rect: egui::Rect, id: Id, text: &str, primary: bool| {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        action_button_with_id(&mut child, id, text, primary, width)
+    };
+    let confirm_r = button(confirm_rect, confirm_id, confirm, true);
+    let cancel_r = button(cancel_rect, cancel_id, cancel, false);
+    let max = ui.max_rect();
+    let band_rect = egui::Rect::from_min_max(
+        egui::pos2(max.left() - DIALOG_MARGIN, top),
+        egui::pos2(
+            max.right() + DIALOG_MARGIN,
+            confirm_r.rect.bottom() + DIALOG_MARGIN,
+        ),
+    );
+    ui.painter().set(
+        band,
+        egui::Shape::rect_filled(
+            band_rect.shrink(1.0),
+            Rounding {
+                nw: 0.0,
+                ne: 0.0,
+                sw: radius::CARD - 1.0,
+                se: radius::CARD - 1.0,
+            },
+            p.page,
+        ),
+    );
     let result = if confirm_r.clicked() {
         Some(true)
     } else if cancel_r.clicked() {
@@ -366,9 +413,9 @@ pub fn dialog(ctx: &egui::Context, id: &str, title: &str, width: f32, body: impl
                     spread: 0.0,
                     color: scrim,
                 })
-                .inner_margin(Margin::same(space::XL))
+                .inner_margin(Margin::same(DIALOG_MARGIN))
                 .show(ui, |ui| {
-                    ui.set_width((width - 2.0 * space::XL - 2.0).max(0.0));
+                    ui.set_width((width - 2.0 * DIALOG_MARGIN - 2.0).max(0.0));
                     ui.label(
                         RichText::new(title)
                             .font(semibold(ctx, text_size::SECTION))

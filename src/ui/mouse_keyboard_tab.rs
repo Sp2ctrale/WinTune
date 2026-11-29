@@ -321,15 +321,18 @@ impl WinTuneApp {
             hover: None,
         }
         .show(ui, |ui| {
-            // The `…` sits in the same column on every row, then the control.
+            // The `…` sits in the same column on every row, then the
+            // control; the menu is drawn last, so Tab reaches the control
+            // first.
+            let slot = kit::overflow_slot(ui);
+            if let Some(wanted) = self.mk_control(ui, id, shown, reason.as_deref()) {
+                action = Some(RowAction::Set(wanted));
+            }
             let salt = format!("mk_{}", id.key());
-            match kit::overflow_menu(ui, &salt, &more, &more_for, &items) {
+            match kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) {
                 Some(0) => action = Some(RowAction::Set(Wanted::Value(default))),
                 Some(_) => action = Some(RowAction::Restore),
                 None => {}
-            }
-            if let Some(wanted) = self.mk_control(ui, id, shown, reason.as_deref()) {
-                action = Some(RowAction::Set(wanted));
             }
             if pending {
                 kit::pill(ui, &not_applied, PillKind::Accent);

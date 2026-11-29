@@ -17,9 +17,9 @@ mod tokens;
 
 pub use chrome::{caption_bar, resize_edge, CaptionAction, CaptionLabels, CAPTION_HEIGHT};
 pub use controls::{
-    disclosure, overflow_menu, overflow_slot, pill, primary_button, secondary_button, segmented,
-    slider, status_dot, toggle, toggle_enabled, MenuItem, PillKind, BUTTON_HEIGHT, OVERFLOW_BUTTON,
-    SLIDER_MIN_WIDTH, SLIDER_WIDTH,
+    disclosure, overflow_menu, overflow_menu_in, overflow_slot, pill, primary_button,
+    secondary_button, segmented, slider, status_dot, toggle, toggle_enabled, MenuItem, PillKind,
+    BUTTON_HEIGHT, OVERFLOW_BUTTON, SLIDER_MIN_WIDTH, SLIDER_WIDTH,
 };
 pub use feedback::{
     action_bar, dialog, dialog_buttons, ActionBarState, ToastKind, Toasts, TOAST_SECONDS,

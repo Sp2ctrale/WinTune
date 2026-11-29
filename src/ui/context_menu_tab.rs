@@ -331,7 +331,15 @@ impl WinTuneApp {
                 .max_rect(rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        content.vertical(|ui| {
+        // The text block, centered on the row like a setting row's.
+        let row_height =
+            |size: f32| content.fonts(|f| f.row_height(&egui::FontId::proportional(size)));
+        let lines = if row.problem.is_some() { 2.0 } else { 1.0 };
+        let block = egui::vec2(
+            content.available_width(),
+            row_height(text_size::BODY) + lines * row_height(text_size::SECONDARY),
+        );
+        content.allocate_ui_with_layout(block, egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add(
                 egui::Label::new(

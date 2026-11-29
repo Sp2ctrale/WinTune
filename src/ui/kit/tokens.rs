@@ -82,8 +82,8 @@ pub fn palette(theme: Theme) -> &'static Palette {
     }
 }
 
-/// Width of a page's search box.
-pub const SEARCH_WIDTH: f32 = 280.0;
+/// Width of a page's search box: room for the longest French hint.
+pub const SEARCH_WIDTH: f32 = 320.0;
 
 /// Spacing scale, in points.
 pub mod space {

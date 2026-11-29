@@ -196,17 +196,17 @@ impl WinTuneApp {
             hover: (!hover.is_empty()).then_some(hover.as_str()),
         }
         .show(ui, |ui| {
-            // The `…` column (empty without a snapshot), then the toggle.
-            if item.has_snapshot {
-                let salt = format!("startup_{}", item.id);
-                if kit::overflow_menu(ui, &salt, &more, &more_for, &items) == Some(0) {
-                    action = Some(RowAction::Restore);
-                }
-            } else {
-                kit::overflow_slot(ui);
-            }
+            // The `…` column (empty without a snapshot), then the toggle;
+            // the menu is drawn last, so Tab reaches the toggle first.
+            let slot = kit::overflow_slot(ui);
             if kit::toggle_enabled(ui, &mut on, change_reason.as_deref()).changed() {
                 action = Some(RowAction::Switch(on));
+            }
+            if item.has_snapshot {
+                let salt = format!("startup_{}", item.id);
+                if kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) == Some(0) {
+                    action = Some(RowAction::Restore);
+                }
             }
             if item.origins.len() > 1 {
                 kit::pill(ui, &tr.t("startup.pill.both"), PillKind::Neutral);

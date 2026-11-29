@@ -547,15 +547,17 @@ fn rf_row(tr: crate::i18n::Tr, ui: &mut egui::Ui, row: &RowModel) -> Option<RowA
 
     let mut action = None;
     let trailing = |ui: &mut egui::Ui| {
-        // The `…` sits in the same column on every row, then the control.
+        // The `…` sits in the same column on every row, then the control;
+        // the menu is drawn last, so Tab reaches the control first.
+        let slot = kit::overflow_slot(ui);
+        if let Some(a) = rf_control(tr, ui, row) {
+            action = Some(a);
+        }
         let salt = format!("rf_more_{}", row.id.key());
-        match kit::overflow_menu(ui, &salt, &more, &more_for, &items) {
+        match kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) {
             Some(0) => action = row.default_value.clone().map(RowAction::Choose),
             Some(_) => action = Some(RowAction::Restore),
             None => {}
-        }
-        if let Some(a) = rf_control(tr, ui, row) {
-            action = Some(a);
         }
         if row.pending {
             kit::pill(ui, &not_applied, PillKind::Accent);

@@ -223,7 +223,7 @@ fn brand_header(ui: &mut Ui, brand: &Brand<'_>) {
             );
         });
     });
-    ui.add_space(space::M);
+    ui.add_space(space::S);
 }
 
 /// Left navigation. Returns true when the selection changed.
@@ -275,6 +275,12 @@ pub fn nav_sidebar<K: PartialEq + Copy>(
                 ui.add_space(space::XS);
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     brand_header(ui, brand);
+                    // The same hairline as above the footer: the groups
+                    // scroll between the two.
+                    let line = ui.available_rect_before_wrap();
+                    ui.painter()
+                        .hline(line.x_range(), line.top(), Stroke::new(1.0_f32, p.border));
+                    ui.add_space(space::XS);
                     ScrollArea::vertical()
                         .id_salt("wintune_nav_groups")
                         .auto_shrink([false, false])
@@ -296,7 +302,7 @@ pub fn nav_sidebar<K: PartialEq + Copy>(
                                     let (c, r) = nav_item(ui, selected, item);
                                     changed |= c;
                                     if reveal && item.key == *selected && !c {
-                                        r.scroll_to_me(None);
+                                        r.scroll_to_me(Some(Align::Center));
                                     }
                                 }
                             }

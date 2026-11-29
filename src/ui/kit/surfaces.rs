@@ -90,15 +90,60 @@ const ROW_MIN_HEIGHT: f32 = 48.0;
 
 /// What a setting row measured on its last frame, so this frame can share
 /// its width and center its two sides.
+///
+/// Convergence: the shrinkable controls take exactly `preferred - factor *
+/// (preferred - min)`, so from `natural` and `slack` this frame knows the
+/// width the controls will take, hence the text's width (linear in the row
+/// width and the controls' width) and the text's height, before laying
+/// anything out. A row whose controls did not change is therefore laid out
+/// right the first time; a change of its controls costs one extra frame,
+/// and a row that still disagrees with itself after that never asks for
+/// another (`misses`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct RowFit {
     /// Width the trailing controls take at their preferred sizes.
     natural: f32,
     /// How much narrower they can get, summed over the shrinkable ones.
     slack: f32,
-    /// Height of the title block (title, description, note).
-    text_height: f32,
+    /// The squeeze factor used on that frame.
+    factor: f32,
+    /// The row's width on that frame.
+    width: f32,
+    /// The width the text block had on that frame.
+    text_width: f32,
+    /// Frames in a row whose controls did not match the previous frame.
+    misses: u8,
 }
+
+/// Height of a setting row's text block when `width` wide.
+fn text_block_height(
+    ui: &Ui,
+    title: &str,
+    description: Option<&str>,
+    note: Option<&str>,
+    width: f32,
+) -> f32 {
+    let line = |text: &str, size: f32| {
+        ui.fonts(|f| {
+            f.layout(
+                text.to_owned(),
+                FontId::proportional(size),
+                egui::Color32::PLACEHOLDER,
+                width.max(1.0),
+            )
+        })
+        .size()
+        .y
+    };
+    let mut height = line(title, text_size::BODY);
+    for text in [description, note].into_iter().flatten() {
+        height += TEXT_LINE_GAP + line(text, text_size::SECONDARY);
+    }
+    height
+}
+
+/// Gap between the lines of a setting row's text block.
+const TEXT_LINE_GAP: f32 = 2.0;
 
 /// The squeeze of the setting row being laid out: how far (0 = not at all,
 /// 1 = to their least width) its shrinkable controls give way, and the
@@ -166,9 +211,9 @@ impl SettingRow<'_> {
     ) -> R {
         let p = current_palette(ui.ctx());
         let ctx = ui.ctx().clone();
-        let fit_id = ui
-            .id()
-            .with(("kit_setting_row", self.title, self.description));
+        // Keyed by the row's place in its parent, never by its text: two
+        // rows that read the same must not share a measure.
+        let fit_id = ui.next_auto_id().with("kit_setting_row");
         let fit = ctx.data(|d| d.get_temp::<RowFit>(fit_id));
         let width = ui.available_width();
         let icon = self.icon.and_then(|i| icon_text(&ctx, i, 20.0));
@@ -186,14 +231,22 @@ impl SettingRow<'_> {
             }
             _ => 0.0,
         };
+        // The text's width this frame, from last frame's: it moves with the
+        // row's width and against the controls' width.
+        let note_text = note.map(|(text, _)| text);
+        let text_height = fit.map(|f| {
+            let controls_then = f.natural - f.factor * f.slack;
+            let controls_now = f.natural - factor * f.slack;
+            let text_width = f.text_width + (width - f.width) + (controls_then - controls_now);
+            text_block_height(ui, self.title, self.description, note_text, text_width)
+        });
         // Both sides are centered on the taller of the row and the text.
-        let text_height = fit.map(|f| f.text_height);
         let height = text_height.map_or(ROW_MIN_HEIGHT, |h| {
             (h + 2.0 * space::XS).max(ROW_MIN_HEIGHT)
         });
 
         let mut trailing_width = 0.0;
-        let mut measured_text = 0.0;
+        let mut text_width = 0.0;
         let mut slack = 0.0;
         let inner = ui.allocate_ui_with_layout(
             vec2(width, height),
@@ -218,51 +271,59 @@ impl SettingRow<'_> {
                         ui.label(icon.color(p.text));
                         ui.add_space(space::S);
                     }
-                    let text_width = ui.available_width();
+                    text_width = ui.available_width();
                     // Without a measure yet, the text starts at the top.
                     let block = vec2(text_width, text_height.unwrap_or(height));
-                    let text =
-                        ui.allocate_ui_with_layout(block, Layout::top_down(Align::Min), |ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.allocate_ui_with_layout(block, Layout::top_down(Align::Min), |ui| {
+                        ui.spacing_mut().item_spacing.y = TEXT_LINE_GAP;
+                        ui.label(
+                            RichText::new(self.title)
+                                .size(text_size::BODY)
+                                .color(p.text),
+                        );
+                        if let Some(d) = self.description {
                             ui.label(
-                                RichText::new(self.title)
-                                    .size(text_size::BODY)
-                                    .color(p.text),
+                                RichText::new(d)
+                                    .size(text_size::SECONDARY)
+                                    .color(p.text_secondary),
                             );
-                            if let Some(d) = self.description {
-                                ui.label(
-                                    RichText::new(d)
-                                        .size(text_size::SECONDARY)
-                                        .color(p.text_secondary),
-                                );
-                            }
-                            if let Some((text, hover)) = note {
-                                ui.label(
-                                    RichText::new(text)
-                                        .size(text_size::SECONDARY)
-                                        .color(p.text_secondary),
-                                )
-                                .on_hover_text(hover);
-                            }
-                            ui.min_rect().height()
-                        });
-                    measured_text = text.inner;
+                        }
+                        if let Some((text, hover)) = note {
+                            ui.label(
+                                RichText::new(text)
+                                    .size(text_size::SECONDARY)
+                                    .color(p.text_secondary),
+                            )
+                            .on_hover_text(hover);
+                        }
+                    });
                 });
                 scope.inner
             },
         );
-        let measured = RowFit {
-            natural: trailing_width + factor * slack,
-            slack,
-            text_height: measured_text,
+        // Settled when the controls are what last frame said: then this
+        // frame's layout was already right. Otherwise one more frame puts
+        // it right, and it is asked for once per change (`misses`).
+        let natural = trailing_width + factor * slack;
+        let settled =
+            fit.is_some_and(|f| (f.natural - natural).abs() < 0.5 && (f.slack - slack).abs() < 0.5);
+        let misses = match fit {
+            Some(f) if !settled => f.misses.saturating_add(1),
+            None => 1,
+            _ => 0,
         };
-        let settled = fit.is_some_and(|f| {
-            (f.natural - measured.natural).abs() < 0.5
-                && (f.slack - measured.slack).abs() < 0.5
-                && (f.text_height - measured.text_height).abs() < 0.5
-        });
-        if !settled {
+        let measured = RowFit {
+            natural,
+            slack,
+            factor,
+            width,
+            text_width,
+            misses,
+        };
+        if fit != Some(measured) {
             ctx.data_mut(|d| d.insert_temp(fit_id, measured));
+        }
+        if misses == 1 {
             ctx.request_repaint();
         }
         let row = inner.response.rect;

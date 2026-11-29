@@ -601,6 +601,171 @@ mod controls {
         ctx.run(frame_input(vec![]), &mut draw)
     }
 
+    /// A child of `ui`, `width` wide, at its cursor (a panel's own ui will
+    /// not get narrower than the panel).
+    fn narrow_ui(ui: &mut egui::Ui, width: f32) -> egui::Ui {
+        let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(width, 1000.0));
+        ui.new_child(egui::UiBuilder::new().max_rect(rect))
+    }
+
+    /// Whether the frame asked for another one right away.
+    fn repaints_now(out: &egui::FullOutput) -> bool {
+        out.viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero())
+    }
+
+    #[test]
+    fn two_rows_that_read_the_same_settle_and_stop_repainting() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let rects = RefCell::new(Vec::new());
+        let mut draw = |c: &Context| {
+            rects.borrow_mut().clear();
+            CentralPanel::default().show(c, |ui| {
+                let mut narrow = narrow_ui(ui, 420.0);
+                let ui = &mut narrow;
+                for with_pill in [true, false] {
+                    // Two lines beside the pill, one line without it.
+                    let r = SettingRow {
+                        icon: None,
+                        title: TWIN_TITLE,
+                        description: None,
+                        hover: None,
+                    }
+                    .show(ui, |ui| {
+                        overflow_slot(ui);
+                        let mut on = false;
+                        let toggle = toggle(ui, &mut on).rect;
+                        if with_pill {
+                            pill(ui, "Duplicate entry", PillKind::Warning);
+                        }
+                        toggle
+                    });
+                    rects.borrow_mut().push(r);
+                }
+            });
+        };
+        let mut outs = Vec::new();
+        for _ in 0..10 {
+            outs.push(ctx.run(frame_input(vec![]), &mut draw));
+        }
+        let last = outs.last().unwrap();
+        assert!(!repaints_now(last), "the rows still ask for a repaint");
+        // Settled within two frames of appearing.
+        assert!(!repaints_now(&outs[2]), "not settled on the third frame");
+        let before = rects.borrow().clone();
+        let out = ctx.run(frame_input(vec![]), &mut draw);
+        assert_eq!(before, *rects.borrow(), "the rows still move");
+        // Each row is centered on its own text, not on its twin's.
+        let mut titles = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape {
+                if t.galley.text() == TWIN_TITLE {
+                    titles.push((
+                        t.galley.rect.translate(t.pos.to_vec2()),
+                        t.galley.rows.len(),
+                    ));
+                }
+            }
+        }
+        assert_eq!(titles.len(), 2);
+        assert_ne!(
+            titles[0].1, titles[1].1,
+            "the test needs rows of different heights"
+        );
+        for ((title, _), toggle) in titles.iter().zip(rects.borrow().iter()) {
+            assert!(
+                (title.center().y - toggle.center().y).abs() <= 1.5,
+                "title {title:?}, toggle {toggle:?}"
+            );
+        }
+    }
+
+    const TWIN_TITLE: &str = "Shares a file with the people on your network";
+
+    #[test]
+    fn tab_reaches_a_rows_control_before_its_menu() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let toggle_id = Cell::new(egui::Id::NULL);
+        let items = [MenuItem {
+            label: "Restore",
+            enabled: true,
+            disabled_hint: None,
+        }];
+        let mut draw = |c: &Context| {
+            CentralPanel::default().show(c, |ui| {
+                SettingRow {
+                    icon: None,
+                    title: "Pointer speed",
+                    description: None,
+                    hover: None,
+                }
+                .show(ui, |ui| {
+                    let slot = overflow_slot(ui);
+                    let mut on = false;
+                    toggle_id.set(toggle(ui, &mut on).id);
+                    overflow_menu_in(ui, slot, "m", "More", "More: Pointer speed", &items);
+                });
+            });
+        };
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = ctx.run(frame_input(vec![tab]), &mut draw);
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        assert_eq!(
+            ctx.memory(|m| m.focused()),
+            Some(toggle_id.get()),
+            "the first Tab goes to the toggle"
+        );
+    }
+
+    #[test]
+    fn a_crowded_row_with_a_cut_path_settles() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let label_rect = Cell::new(Rect::NOTHING);
+        let mut draw = |c: &Context| {
+            CentralPanel::default().show(c, |ui| {
+                // Crowded: the path wants 280 pt, the row leaves less.
+                let mut narrow = narrow_ui(ui, 480.0);
+                let ui = &mut narrow;
+                SettingRow {
+                    icon: Some(Icon::Icons),
+                    title: "Icon folder",
+                    description: Some("Where your .ico files are read from."),
+                    hover: None,
+                }
+                .show(ui, |ui| {
+                    let _ = ui.add(secondary_button("Change"));
+                    label_rect.set(
+                        path_label(
+                            ui,
+                            r"C:\Users\Admin\AppData\Local\Temp\wintune-ui-36568-1795963937877448200\icons",
+                        )
+                        .rect,
+                    );
+                });
+            });
+        };
+        let mut out = ctx.run(frame_input(vec![]), &mut draw);
+        for _ in 0..20 {
+            out = ctx.run(frame_input(vec![]), &mut draw);
+        }
+        assert!(!repaints_now(&out), "the row still asks for a repaint");
+        let before = label_rect.get();
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        assert_eq!(before, label_rect.get(), "the path still moves");
+        assert!(
+            before.width() < 250.0,
+            "the test needs a crowded row: {before:?}"
+        );
+    }
+
     #[test]
     fn a_setting_row_centers_its_control_on_a_one_line_title() {
         let ctx = ctx_for(ThemeMode::Light);
@@ -633,7 +798,8 @@ mod controls {
         let toggle_rect = Cell::new(Rect::NOTHING);
         let out = settled(&ctx, |c| {
             CentralPanel::default().show(c, |ui| {
-                ui.set_max_width(420.0);
+                let mut narrow = narrow_ui(ui, 420.0);
+                let ui = &mut narrow;
                 SettingRow {
                     icon: None,
                     title: "Give access to",
@@ -679,7 +845,8 @@ mod controls {
         let out = settled(&ctx, |c| {
             CentralPanel::default().show(c, |ui| {
                 // About what a card offers at the minimum window size.
-                ui.set_max_width(600.0);
+                let mut narrow = narrow_ui(ui, 600.0);
+                let ui = &mut narrow;
                 row_left.set(ui.max_rect().left());
                 SettingRow {
                     icon: None,

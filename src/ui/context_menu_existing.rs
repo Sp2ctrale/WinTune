@@ -261,18 +261,18 @@ impl WinTuneApp {
         let mut action = None;
         let trailing = |ui: &mut egui::Ui| {
             // The `…` column (empty when it would hold nothing), then the
-            // toggle.
-            if items.is_empty() {
-                kit::overflow_slot(ui);
-            } else {
-                let (menu, kinds): (Vec<_>, Vec<_>) = items.into_iter().unzip();
-                let salt = format!("menu_existing_{}", entry.id);
-                if let Some(i) = kit::overflow_menu(ui, &salt, &more, &more_for, &menu) {
-                    action = Some(kinds[i]);
-                }
-            }
+            // toggle; the menu is drawn last, so Tab reaches the toggle
+            // first.
+            let slot = kit::overflow_slot(ui);
             if kit::toggle_enabled(ui, &mut shown, change_reason.as_deref()).changed() {
                 action = Some(RowAction::Hidden(!shown));
+            }
+            if !items.is_empty() {
+                let (menu, kinds): (Vec<_>, Vec<_>) = items.into_iter().unzip();
+                let salt = format!("menu_existing_{}", entry.id);
+                if let Some(i) = kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &menu) {
+                    action = Some(kinds[i]);
+                }
             }
             if clsid {
                 kit::pill(ui, &tr.t("tweaks.pill.unofficial"), PillKind::Warning)

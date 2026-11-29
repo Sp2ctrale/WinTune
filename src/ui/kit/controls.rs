@@ -139,7 +139,7 @@ pub fn slider(
     let enabled = disabled_reason.is_none();
     let mut local = (*value).clamp(min, max);
     let width = super::surfaces::fitted_width(ui, SLIDER_WIDTH, SLIDER_MIN_WIDTH);
-    let track = |ui: &mut Ui, local: &mut u32| {
+    let track_ui = |ui: &mut Ui, local: &mut u32| {
         ui.spacing_mut().slider_width = width;
         // egui only lays the track out and handles input; `paint_slider`
         // draws it.
@@ -162,6 +162,10 @@ pub fn slider(
         let span = (max - min).max(1) as f32;
         paint_slider(ui, &r, (*local - min) as f32 / span, enabled);
         r
+    };
+    let track = |ui: &mut Ui, local: &mut u32| {
+        // Its own scope, so the invisible visuals never reach the label.
+        ui.scope(|ui| track_ui(ui, local)).inner
     };
     let text = |ui: &mut Ui| {
         ui.add_enabled(
@@ -429,9 +433,29 @@ pub const OVERFLOW_BUTTON: egui::Vec2 = egui::vec2(28.0, 28.0);
 
 /// The empty place of an `overflow_menu`, for a setting row that has
 /// nothing in it: the `…` column stays in the same place on every row.
-/// It is only space: no widget answers there.
-pub fn overflow_slot(ui: &mut Ui) {
-    ui.allocate_space(OVERFLOW_BUTTON);
+/// It is only space: no widget answers there. A row that has a menu
+/// reserves the slot first (so it sits at the far right), adds its control,
+/// then draws the menu into the slot with `overflow_menu_in`: the keyboard
+/// then reaches the control before the `…`, in reading order.
+pub fn overflow_slot(ui: &mut Ui) -> Rect {
+    ui.allocate_space(OVERFLOW_BUTTON).1
+}
+
+/// `overflow_menu` drawn in a `slot` reserved earlier by `overflow_slot`.
+pub fn overflow_menu_in(
+    ui: &mut Ui,
+    slot: Rect,
+    id_salt: &str,
+    tooltip: &str,
+    label: &str,
+    items: &[MenuItem<'_>],
+) -> Option<usize> {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(slot)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    overflow_menu(&mut child, id_salt, tooltip, label, items)
 }
 
 /// Draws one menu entry and says whether the user clicked it. A disabled

@@ -550,17 +550,9 @@ impl WinTuneApp {
         // Right to left: the `…` column (empty without a saved original),
         // the toggle, then the pills.
         let trailing = |ui: &mut egui::Ui| {
-            if has_backup {
-                let items = [kit::MenuItem {
-                    label: &restore_label,
-                    enabled: menu_reason.is_none(),
-                    disabled_hint: menu_reason.as_deref(),
-                }];
-                let salt = format!("tweak_menu_{}", tweak.id);
-                restore = kit::overflow_menu(ui, &salt, &more, &more_for, &items) == Some(0);
-            } else {
-                kit::overflow_slot(ui);
-            }
+            // The menu is drawn last into its slot, so Tab reaches the
+            // toggle first.
+            let slot = kit::overflow_slot(ui);
             changed = kit::toggle_enabled(ui, &mut wanted, toggle_reason.as_deref()).changed();
             {
                 // The pills, right to left.
@@ -586,6 +578,16 @@ impl WinTuneApp {
                     };
                     kit::pill(ui, &label, PillKind::Accent);
                 }
+            }
+            if has_backup {
+                let items = [kit::MenuItem {
+                    label: &restore_label,
+                    enabled: menu_reason.is_none(),
+                    disabled_hint: menu_reason.as_deref(),
+                }];
+                let salt = format!("tweak_menu_{}", tweak.id);
+                restore =
+                    kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) == Some(0);
             }
         };
         // "Visible: now" is what a setting does by default: only the other

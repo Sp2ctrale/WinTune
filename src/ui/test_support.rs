@@ -739,28 +739,71 @@ pub(super) fn row_widget(
 /// `text` (a title or a description), on the same row, or `None` when the
 /// row has none. Panics when `text` is not drawn. A setting row centers its
 /// controls on its text block from its second frame on, so two frames are
-/// drawn; the controls sit within `ROW_REACH` of any line of that block.
+/// drawn; the widget's center must fall within the row's text block (the
+/// lines drawn at the same left edge, one under the other), give or take
+/// `SLACK`.
 pub(super) fn widget_right_of(
     app: &mut WinTuneApp,
     ctx: &egui::Context,
     text: &str,
     size: egui::Vec2,
 ) -> Option<egui::Pos2> {
-    const ROW_REACH: f32 = 40.0;
+    const SLACK: f32 = 8.0;
     frame(app, ctx, tall_input(vec![]));
     let out = frame(app, ctx, tall_input(vec![]));
-    let at = text_center(&out, text)
+    let block = text_block(&out, text)
         .unwrap_or_else(|| panic!("{text:?} not drawn: {:?}", drawn_texts(&out)));
+    let at = block.center();
     ctx.viewport_for(ViewportId::ROOT, |v| {
         v.prev_pass
             .widgets
             .layers()
             .flat_map(|(_, widgets)| widgets.iter())
-            .filter(|w| w.rect.size() == size && w.rect.center().x > at.x)
+            .filter(|w| w.rect.size() == size && w.rect.center().x > block.right())
             .map(|w| w.rect.center())
-            .filter(|c| (c.y - at.y).abs() < ROW_REACH)
+            .filter(|c| c.y >= block.top() - SLACK && c.y <= block.bottom() + SLACK)
             .min_by(|a, b| (a.y - at.y).abs().total_cmp(&(b.y - at.y).abs()))
     })
+}
+
+/// The rect of the text block `text` belongs to: the lines drawn at its left
+/// edge directly above and below it (less than 6 pt apart).
+fn text_block(out: &FullOutput, text: &str) -> Option<egui::Rect> {
+    fn walk(shape: &egui::epaint::Shape, found: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::epaint::Shape::Text(t) => {
+                let rect = t.galley.rect.translate(t.pos.to_vec2());
+                found.push((t.galley.text().to_string(), rect));
+            }
+            egui::epaint::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, found)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    out.shapes.iter().for_each(|c| walk(&c.shape, &mut all));
+    let target = all.iter().find(|(t, _)| t == text)?.1;
+    let mut column: Vec<egui::Rect> = all
+        .iter()
+        .map(|(_, r)| *r)
+        .filter(|r| (r.left() - target.left()).abs() < 1.0)
+        .collect();
+    column.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    let mut block = target;
+    loop {
+        let grown = column.iter().fold(block, |b, r| {
+            let below = r.top() >= b.bottom() - 0.5 && r.top() - b.bottom() < 6.0;
+            let above = r.bottom() <= b.top() + 0.5 && b.top() - r.bottom() < 6.0;
+            if below || above {
+                b.union(*r)
+            } else {
+                b
+            }
+        });
+        if grown == block {
+            return Some(block);
+        }
+        block = grown;
+    }
 }
 
 /// Holds a pak build until the returned sender is used (or dropped).

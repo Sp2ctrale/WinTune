@@ -125,7 +125,7 @@ impl WinTuneApp {
                 page: ActiveTab::MouseKeyboard,
                 icon: kit::Icon::Mouse,
                 status: tr.t_args(
-                    if mk_saved == 1 {
+                    if tr.is_one(mk_saved) {
                         "home.mouse_keyboard_status_one"
                     } else {
                         "home.mouse_keyboard_status"
@@ -138,7 +138,7 @@ impl WinTuneApp {
                 page: ActiveTab::VisualEffects,
                 icon: kit::Icon::Effects,
                 status: tr.t_args(
-                    if ve_saved == 1 {
+                    if tr.is_one(ve_saved) {
                         "home.visual_effects_status_one"
                     } else {
                         "home.visual_effects_status"
@@ -151,7 +151,7 @@ impl WinTuneApp {
                 page: ActiveTab::RegionFormats,
                 icon: kit::Icon::Region,
                 status: tr.t_args(
-                    if rf_saved == 1 {
+                    if tr.is_one(rf_saved) {
                         "home.region_formats_status_one"
                     } else {
                         "home.region_formats_status"

@@ -195,10 +195,15 @@ pub fn path_label(ui: &mut Ui, text: &str) -> Response {
         overflow_character: Some('\u{2026}'),
     };
     let galley = ui.fonts(|f| f.layout_job(job));
-    let (rect, response) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    // Exactly the width it was given, like every control that gives way in
+    // a setting row (the cut text may be a little narrower): the row's
+    // measure of its controls must not move with the cut.
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, galley.size().y), egui::Sense::hover());
     let elided = galley.elided;
     if ui.is_rect_visible(rect) {
-        ui.painter().galley(rect.min, galley, p.text_secondary);
+        let at = egui::pos2(rect.right() - galley.size().x, rect.top());
+        ui.painter().galley(at, galley, p.text_secondary);
     }
     if elided {
         response.on_hover_text(text)
@@ -216,10 +221,26 @@ const SEARCH_ICON_ROOM: f32 = space::S + 16.0 + space::S;
 pub fn search_box(ui: &mut Ui, id: egui::Id, text: &mut String, hint: &str) -> Response {
     let p = current_palette(ui.ctx());
     let width = SEARCH_WIDTH.min(ui.available_width());
+    // egui never wraps a one-line hint, it only clips it: a hint longer
+    // than the box is cut here, with an ellipsis.
+    let mut job = egui::text::LayoutJob::single_section(
+        hint.to_owned(),
+        egui::text::TextFormat::simple(
+            egui::FontId::proportional(text_size::BODY),
+            egui::Color32::PLACEHOLDER,
+        ),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: (width - SEARCH_ICON_ROOM - FIELD_MARGIN.right).max(0.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('\u{2026}'),
+    };
+    let hint_galley = ui.fonts(|f| f.layout_job(job));
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .font(egui::FontId::proportional(text_size::BODY))
-        .hint_text(RichText::new(hint).size(text_size::BODY))
+        .hint_text(egui::WidgetText::Galley(hint_galley))
         .margin(Margin {
             left: SEARCH_ICON_ROOM,
             ..FIELD_MARGIN

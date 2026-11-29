@@ -345,6 +345,75 @@ mod tests {
     }
 
     #[test]
+    fn settings_at_the_minimum_size_settles_and_stops_repainting() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.active_tab = ActiveTab::Settings;
+        let input = || RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::from(super::super::MIN_WINDOW_SIZE),
+            )),
+            ..Default::default()
+        };
+        let folder = app.config.icon_source_folder.clone();
+        let path_rect = |out: &egui::FullOutput| {
+            out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == folder => {
+                    Some((t.visual_bounding_rect(), t.galley.rows.len()))
+                }
+                _ => None,
+            })
+        };
+        let mut outs = Vec::new();
+        for _ in 0..20 {
+            outs.push(frame(&mut app, &ctx, input()));
+        }
+        let last = outs.last().unwrap();
+        let repaints_now = last
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero());
+        assert!(
+            !repaints_now,
+            "Settings still asks for a repaint every frame"
+        );
+        assert_eq!(
+            path_rect(&outs[18]),
+            path_rect(&outs[19]),
+            "the icon folder path still moves"
+        );
+    }
+
+    #[test]
+    fn french_search_hints_fit_their_box() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.set_language("fr");
+        for (page, key) in [
+            (ActiveTab::Tweaks, "tweaks.search"),
+            (ActiveTab::Startup, "startup.search"),
+            (ActiveTab::Environment, "env.search"),
+            (ActiveTab::MouseKeyboard, "mk.search"),
+            (ActiveTab::VisualEffects, "ve.search"),
+            (ActiveTab::RegionFormats, "rf.search"),
+            (ActiveTab::Gallery, "icons.search"),
+        ] {
+            app.open_page(page);
+            frame(&mut app, &ctx, tall_input(vec![]));
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let hint = app.tr.t(key);
+            let elided = out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == hint => Some(t.galley.elided),
+                _ => None,
+            });
+            assert_eq!(elided, Some(false), "{key}: {hint:?} is cut or not drawn");
+        }
+    }
+
+    #[test]
     fn at_the_minimum_size_no_nav_item_overlaps_settings_and_all_are_reachable() {
         let fx = TempIcons::new(&[]);
         let ctx = egui::Context::default();

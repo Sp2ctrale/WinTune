@@ -1188,10 +1188,12 @@ fn each_catalog_keeps_one_style_of_quotes_and_apostrophes() {
 
 #[test]
 fn every_one_key_has_its_other_form() {
-    let en = keys_of("en").expect("English catalog");
-    for key in en.keys().filter(|k| k.ends_with("_one")) {
-        let other = key.trim_end_matches("_one");
-        assert!(en.contains_key(other), "{key:?} has no {other:?}");
+    for (code, _) in Tr::languages() {
+        let keys = keys_of(code).unwrap();
+        for key in keys.keys().filter(|k| k.ends_with("_one")) {
+            let other = key.trim_end_matches("_one");
+            assert!(keys.contains_key(other), "{code}: {key:?} has no {other:?}");
+        }
     }
 }
 

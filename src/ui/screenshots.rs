@@ -465,11 +465,10 @@ fn seed(fx: &TempIcons) -> AppConfig {
         &program(fx, "Update.exe", "--processStart Discord.exe"),
     );
     fx.seed_run(false, "Microsoft Teams", &program(fx, "ms-teams.exe", ""));
-    fx.seed_run(
-        false,
-        "Steam",
-        r#""C:\Program Files (x86)\Steam\steam.exe" -silent"#,
-    );
+    // A program that is gone: under the fixture, never created (a real
+    // Steam may well be installed on the machine that takes the shots).
+    let steam = fx.dir.join("uninstalled").join("Steam").join("steam.exe");
+    fx.seed_run(false, "Steam", &format!("\"{}\" -silent", steam.display()));
     fx.seed_run(
         true,
         "RtkAudUService",
@@ -762,6 +761,7 @@ impl Driver {
         app.toasts = kit::Toasts::default();
         app.rf_custom_open.remove(&RegionId::LongDate);
         app.rf_pending.remove(&RegionId::LongDate);
+        app.rf_search.clear();
 
         app.set_language(shot.lang);
         app.set_theme(ctx, shot.theme);
@@ -772,6 +772,8 @@ impl Driver {
             Extra::CustomRow => {
                 app.open_rf_custom(RegionId::LongDate);
                 app.set_rf_wanted(RegionId::LongDate, "ddd d MMM yyyy".into());
+                // Searched for, so the row is in view above the action bar.
+                app.rf_search = "Long date".into();
             }
             Extra::Toast => {
                 let report = OperationReport {

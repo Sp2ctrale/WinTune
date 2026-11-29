@@ -64,7 +64,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.startup_pending_count();
         let status = if pending > 0 {
-            tr.t_args("startup.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("startup.up_to_date")
         };
@@ -359,7 +359,7 @@ mod tests {
         );
         let shown = texts(&mut app, &ctx);
         assert!(
-            shown.contains(&app.tr.t_args("startup.pending", &[&1])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 1)),
             "{shown:?}"
         );
         assert!(shown.contains(&app.tr.t("startup.pill.will_turn_off")));

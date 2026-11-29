@@ -208,7 +208,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.rf_pending.len();
         let status = if pending > 0 {
-            tr.t_args("rf.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("rf.up_to_date")
         };
@@ -1063,7 +1063,7 @@ mod tests {
         assert_eq!(app.rf_apply_disabled_reason(), None);
         let shown = texts(&mut app, &ctx);
         assert!(
-            shown.contains(&app.tr.t_args("rf.pending", &[&1])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 1)),
             "{shown:?}"
         );
         assert!(shown.contains(&app.tr.t("tweaks.discard")), "{shown:?}");

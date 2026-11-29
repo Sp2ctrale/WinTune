@@ -943,7 +943,7 @@ mod tests {
         // The pages, the pending bar, the Custom pill, the menu and the
         // refresh labels were drawn.
         let positive = [
-            app.tr.t_args("tweaks.pending_n", &[&1]),
+            crate::i18n::messages::pending(app.tr, 1),
             app.tr.t("tweaks.pill.custom"),
             app.tr.t("tweaks.restore_original"),
         ];
@@ -1286,7 +1286,7 @@ mod tests {
                 app.tr.t("startup.pill.not_found"),
                 app.tr.t("startup.pill.will_turn_on"),
                 app.tr.t("startup.pill.will_turn_off"),
-                app.tr.t_args("startup.pending", &[&2]),
+                crate::i18n::messages::pending(app.tr, 2),
                 app.tr.t("tweaks.discard"),
                 crate::i18n::messages::startup_state(app.tr, StartupState::Off),
                 "Normal app".to_string(),
@@ -1452,7 +1452,7 @@ mod tests {
                 app.tr.t("env.name"),
                 app.tr.t("env.value"),
                 app.tr.t("env.dialog_ok"),
-                app.tr.t_args("env.pending", &[&5]),
+                crate::i18n::messages::pending(app.tr, 5),
                 app.tr.t("env.up_to_date"),
                 app.tr.t("env.path.empty"),
                 app.tr.t("env.no_match"),
@@ -1577,7 +1577,7 @@ mod tests {
                 app.tr.t("mk.key_test.note"),
                 app.tr.t("mk.key_test.hint"),
                 app.tr.t("mk.filter_keys"),
-                app.tr.t_args("mk.pending", &[&5]),
+                crate::i18n::messages::pending(app.tr, 5),
                 app.tr.t("mk.apply_title"),
                 app.tr.t("tweaks.discard"),
                 mk_title(app.tr, HoverTime),
@@ -1708,7 +1708,7 @@ mod tests {
                 app.tr.t("ve.value.fade"),
                 app.tr.t("ve.value.slide"),
                 app.tr.t("ve.ui_effects.description"),
-                app.tr.t_args("ve.pending", &[&pending]),
+                crate::i18n::messages::pending(app.tr, pending),
                 app.tr.t("tweaks.discard"),
                 ve_value(app.tr, Some(FontSmoothingType), &Number(3)),
                 ve_problem(app.tr, &account_problem(&wrong).unwrap()),
@@ -1885,7 +1885,7 @@ mod tests {
                 tr.t("rf.search"),
                 tr.t("rf.scanning"),
                 tr.t("rf.no_match"),
-                tr.t_args("rf.pending", &[&2]),
+                crate::i18n::messages::pending(tr, 2),
                 tr.t("tweaks.discard"),
                 tr.t("rf.up_to_date"),
                 tr.t("rf.nothing_to_apply"),
@@ -2250,9 +2250,9 @@ mod tests {
             .map_or((0, 0), |s| (s.user.len(), s.user_path_entries().len()));
         for drawn in [
             app.tr.t("nav.startup"),
-            app.tr.t_args("home.startup_status", &[&items, &off]),
+            crate::i18n::messages::home_startup_status(app.tr, items, off),
             app.tr.t("nav.environment"),
-            app.tr.t_args("home.environment_status", &[&vars, &folders]),
+            crate::i18n::messages::home_environment_status(app.tr, vars, folders),
             app.tr.t("nav.mouse_keyboard"),
             app.tr.t_args("home.mouse_keyboard_status_one", &[&1]),
             app.tr.t("nav.visual_effects"),

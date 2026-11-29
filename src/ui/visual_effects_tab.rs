@@ -154,7 +154,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.ve_pending.len();
         let status = if pending > 0 {
-            tr.t_args("ve.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("ve.up_to_date")
         };
@@ -502,12 +502,15 @@ mod tests {
         let shown = texts(&mut app, &ctx);
         for want in [
             app.tr.t("ve.pill.not_applied"),
-            app.tr.t_args("ve.pending", &[&1]),
+            crate::i18n::messages::pending(app.tr, 1),
             app.tr.t("tweaks.discard"),
         ] {
             assert!(shown.contains(&want), "{want:?} not drawn: {shown:?}");
         }
-        assert_eq!(app.tr.t_args("ve.pending", &[&1]), "1 changes not applied");
+        assert_eq!(
+            crate::i18n::messages::pending(app.tr, 1),
+            "1 change pending"
+        );
 
         let apply = app.tr.t("tweaks.apply");
         click_text(&mut app, &ctx, &apply);
@@ -646,7 +649,7 @@ mod tests {
         let out = settled(&mut app, &ctx);
         let pills = text_centers(&out, &app.tr.t("ve.pill.not_applied"));
         assert_eq!(pills.len(), count);
-        let status = app.tr.t_args("ve.pending", &[&count]);
+        let status = crate::i18n::messages::pending(app.tr, count);
         assert!(drawn_texts(&out).contains(&status), "{status:?}");
     }
 
@@ -742,7 +745,7 @@ mod tests {
 
         let shown = texts(&mut app, &ctx);
         assert!(
-            shown.contains(&app.tr.t_args("ve.pending", &[&2])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 2)),
             "{shown:?}"
         );
         assert!(shown.contains(&app.tr.t("tweaks.discard")), "{shown:?}");

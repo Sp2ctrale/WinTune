@@ -140,7 +140,7 @@
     <value>Classic right-click menu</value>
   </data>
   <data name="tweak.classic_context_menu.description" xml:space="preserve">
-    <value>Show the full Windows 10-style context menu directly, without "Show more options".</value>
+    <value>Show the full Windows 10-style context menu directly, without “Show more options”.</value>
   </data>
   <data name="tweak.taskbar_left.title" xml:space="preserve">
     <value>Align taskbar to the left</value>
@@ -188,7 +188,7 @@
     <value>Don't track app launches</value>
   </data>
   <data name="tweak.no_app_launch_tracking.description" xml:space="preserve">
-    <value>Stop Windows from tracking app launches to improve Start and search results (this also empties "Most used").</value>
+    <value>Stop Windows from tracking app launches to improve Start and search results (this also empties “Most used”).</value>
   </data>
   <data name="tweak.no_recent_documents.title" xml:space="preserve">
     <value>Don't show recent files</value>
@@ -260,7 +260,7 @@
     <value>Restore original state</value>
   </data>
   <data name="confirm.rollback.body" xml:space="preserve">
-    <value>Restore {0} extension(s) to their state before WinTune?</value>
+    <value>Restore {0} extensions to their state before WinTune?</value>
   </data>
   <data name="confirm.rollback.note" xml:space="preserve">
     <value>Their custom icons and commands will be removed and their snapshots deleted.</value>
@@ -269,25 +269,25 @@
     <value>Restore original settings</value>
   </data>
   <data name="confirm.restore_tweaks.body" xml:space="preserve">
-    <value>Put {0} setting(s) back exactly as they were before WinTune changed them?</value>
+    <value>Put {0} settings back exactly as they were before WinTune changed them?</value>
   </data>
   <data name="report.applied_rules" xml:space="preserve">
-    <value>Applied {0} extension(s)</value>
+    <value>Applied {0} extensions</value>
   </data>
   <data name="report.restored_rules" xml:space="preserve">
-    <value>Restored {0} extension(s)</value>
+    <value>Restored {0} extensions</value>
   </data>
   <data name="report.applied_tweaks" xml:space="preserve">
-    <value>Applied {0} tweak(s)</value>
+    <value>Applied {0} tweaks</value>
   </data>
   <data name="report.restored_tweaks" xml:space="preserve">
-    <value>Restored {0} tweak(s)</value>
+    <value>Restored {0} tweaks</value>
   </data>
   <data name="report.errors" xml:space="preserve">
-    <value>, {0} error(s) (first: {1})</value>
+    <value>, {0} errors (first: {1})</value>
   </data>
   <data name="report.warnings" xml:space="preserve">
-    <value>, {0} warning(s)</value>
+    <value>, {0} warnings</value>
   </data>
   <data name="report.reg_backup" xml:space="preserve">
     <value>A .reg backup of the previous state was saved.</value>
@@ -314,7 +314,7 @@
     <value>Rollback is blocked: {0}</value>
   </data>
   <data name="notice.fix_problems" xml:space="preserve">
-    <value>Nothing applied: fix {0} rule problem(s) first ({1}).</value>
+    <value>Nothing applied: fix {0} rule problems first ({1}).</value>
   </data>
   <data name="notice.editor_missing" xml:space="preserve">
     <value>Set the default code editor before applying associations.</value>
@@ -389,7 +389,7 @@
     <value>{0} ok</value>
   </data>
   <data name="history.ok_errors" xml:space="preserve">
-    <value>{0} ok, {1} error(s)</value>
+    <value>{0}, {1}</value>
   </data>
   <data name="history.copy_reg" xml:space="preserve">
     <value>Copy .reg path</value>
@@ -470,13 +470,13 @@
     <value>Everything WinTune changed can be undone</value>
   </data>
   <data name="home.drift" xml:space="preserve">
-    <value>{0} setting(s) were changed by Windows or another app</value>
+    <value>{0} settings were changed by Windows or another app</value>
   </data>
   <data name="home.review" xml:space="preserve">
     <value>Review</value>
   </data>
   <data name="home.rules_status" xml:space="preserve">
-    <value>{0} active · {1} changed</value>
+    <value>{0} · {1}</value>
   </data>
   <data name="home.tweaks_status" xml:space="preserve">
     <value>{0} of {1} on</value>
@@ -846,9 +846,6 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="tweaks.blocked" xml:space="preserve">
     <value>Changes are blocked: {0}</value>
   </data>
-  <data name="tweaks.pending_n" xml:space="preserve">
-    <value>{0} change(s) pending</value>
-  </data>
   <data name="tweaks.apply" xml:space="preserve">
     <value>Apply</value>
   </data>
@@ -874,7 +871,7 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Clear</value>
   </data>
   <data name="tweaks.no_match" xml:space="preserve">
-    <value>No setting matches "{0}".</value>
+    <value>No setting matches “{0}”.</value>
   </data>
   <data name="tweaks.store_unreadable" xml:space="preserve">
     <value>Changes are blocked: {0}</value>
@@ -955,7 +952,7 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>No icons in {0}</value>
   </data>
   <data name="icons.no_match" xml:space="preserve">
-    <value>No icon matches "{0}".</value>
+    <value>No icon matches “{0}”.</value>
   </data>
   <data name="icons.folder_error" xml:space="preserve">
     <value>Can't create the icon folder: {0}</value>
@@ -967,13 +964,13 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>For {0}. Right-click entries you add, per account.</value>
   </data>
   <data name="home.menu_status" xml:space="preserve">
-    <value>{0} entries, {1} hidden</value>
+    <value>{0}, {1}</value>
   </data>
   <data name="home.startup_status" xml:space="preserve">
-    <value>{0} apps, {1} turned off</value>
+    <value>{0}, {1}</value>
   </data>
   <data name="home.environment_status" xml:space="preserve">
-    <value>{0} variables, {1} folders in Path</value>
+    <value>{0}, {1}</value>
   </data>
   <data name="job.apply_menu" xml:space="preserve">
     <value>Applying context menu entries…</value>
@@ -988,13 +985,13 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Restoring context menu entries</value>
   </data>
   <data name="report.applied_menu" xml:space="preserve">
-    <value>Applied {0} context menu entry(ies)</value>
+    <value>Applied {0} context menu entries</value>
   </data>
   <data name="report.restored_menu" xml:space="preserve">
-    <value>Restored {0} context menu entry(ies)</value>
+    <value>Restored {0} context menu entries</value>
   </data>
   <data name="report.removed_menu" xml:space="preserve">
-    <value>Removed {0} context menu entry(ies)</value>
+    <value>Removed {0} context menu entries</value>
   </data>
   <data name="report.removed_menu_also" xml:space="preserve">
     <value>removed {0}</value>
@@ -1121,7 +1118,7 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Icon</value>
   </data>
   <data name="menu.icon_default" xml:space="preserve">
-    <value>Program’s icon</value>
+    <value>Program's icon</value>
   </data>
   <data name="menu.change" xml:space="preserve">
     <value>Change…</value>
@@ -1149,9 +1146,6 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   </data>
   <data name="menu.restore_many" xml:space="preserve">
     <value>{0} context menu entries</value>
-  </data>
-  <data name="menu.pending" xml:space="preserve">
-    <value>{0} not applied</value>
   </data>
   <data name="menu.up_to_date" xml:space="preserve">
     <value>Everything is applied</value>
@@ -1290,7 +1284,7 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Search by name or program</value>
   </data>
   <data name="menu.no_match" xml:space="preserve">
-    <value>No entry matches "{0}".</value>
+    <value>No entry matches “{0}”.</value>
   </data>
   <data name="menu.added_by" xml:space="preserve">
     <value>Added by {0}</value>
@@ -1320,10 +1314,10 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Restoring startup apps</value>
   </data>
   <data name="report.applied_startup" xml:space="preserve">
-    <value>{0} startup change(s) applied</value>
+    <value>{0} startup changes applied</value>
   </data>
   <data name="report.restored_startup" xml:space="preserve">
-    <value>{0} startup app(s) restored</value>
+    <value>{0} startup apps restored</value>
   </data>
   <data name="history.module.startup" xml:space="preserve">
     <value>Startup apps</value>
@@ -1415,9 +1409,6 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="startup.no_match" xml:space="preserve">
     <value>No app matches your search.</value>
   </data>
-  <data name="startup.pending" xml:space="preserve">
-    <value>{0} not applied</value>
-  </data>
   <data name="startup.up_to_date" xml:space="preserve">
     <value>All changes applied</value>
   </data>
@@ -1437,10 +1428,10 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Restoring environment variables</value>
   </data>
   <data name="report.applied_environment" xml:space="preserve">
-    <value>{0} environment change(s) applied</value>
+    <value>{0} environment changes applied</value>
   </data>
   <data name="report.restored_environment" xml:space="preserve">
-    <value>{0} variable(s) restored</value>
+    <value>{0} variables restored</value>
   </data>
   <data name="history.module.environment" xml:space="preserve">
     <value>Environment variables</value>
@@ -1660,12 +1651,6 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="env.dialog_ok" xml:space="preserve">
     <value>OK</value>
   </data>
-  <data name="env.pending" xml:space="preserve">
-    <value>{0} changes not applied</value>
-  </data>
-  <data name="env.pending_one" xml:space="preserve">
-    <value>1 change not applied</value>
-  </data>
   <data name="env.up_to_date" xml:space="preserve">
     <value>All changes applied</value>
   </data>
@@ -1685,10 +1670,10 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Restoring mouse and keyboard settings</value>
   </data>
   <data name="report.applied_mouse_keyboard" xml:space="preserve">
-    <value>{0} setting(s) applied</value>
+    <value>{0} settings applied</value>
   </data>
   <data name="report.restored_mouse_keyboard" xml:space="preserve">
-    <value>{0} setting(s) restored</value>
+    <value>{0} settings restored</value>
   </data>
   <data name="history.module.mouse_keyboard" xml:space="preserve">
     <value>Mouse &amp; keyboard</value>
@@ -1918,9 +1903,6 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="mk.filter_keys" xml:space="preserve">
     <value>Filter Keys is on, so Windows may use its own repeat settings. Turn it off in Settings &gt; Accessibility &gt; Keyboard.</value>
   </data>
-  <data name="mk.pending" xml:space="preserve">
-    <value>{0} changes not applied</value>
-  </data>
   <data name="mk.up_to_date" xml:space="preserve">
     <value>All changes applied</value>
   </data>
@@ -1949,10 +1931,10 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Restoring visual effects</value>
   </data>
   <data name="report.applied_visual_effects" xml:space="preserve">
-    <value>{0} setting(s) applied</value>
+    <value>{0} settings applied</value>
   </data>
   <data name="report.restored_visual_effects" xml:space="preserve">
-    <value>{0} setting(s) restored</value>
+    <value>{0} settings restored</value>
   </data>
   <data name="ve.original_desc" xml:space="preserve">
     <value>Original: {0}, saved on {1}</value>
@@ -2179,9 +2161,6 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="ve.text_note" xml:space="preserve">
     <value>WinTune draws its own text, so look at another window, such as Notepad, to see the change.</value>
   </data>
-  <data name="ve.pending" xml:space="preserve">
-    <value>{0} changes not applied</value>
-  </data>
   <data name="ve.up_to_date" xml:space="preserve">
     <value>All changes applied</value>
   </data>
@@ -2201,10 +2180,10 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Restoring region formats</value>
   </data>
   <data name="report.applied_region_formats" xml:space="preserve">
-    <value>{0} format(s) applied</value>
+    <value>{0} formats applied</value>
   </data>
   <data name="report.restored_region_formats" xml:space="preserve">
-    <value>{0} format(s) restored</value>
+    <value>{0} formats restored</value>
   </data>
   <data name="history.module.region_formats" xml:space="preserve">
     <value>Region formats</value>
@@ -2584,9 +2563,6 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="rf.no_match" xml:space="preserve">
     <value>No format matches your search.</value>
   </data>
-  <data name="rf.pending" xml:space="preserve">
-    <value>{0} changes not applied</value>
-  </data>
   <data name="rf.up_to_date" xml:space="preserve">
     <value>All changes applied</value>
   </data>
@@ -2601,5 +2577,146 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   </data>
   <data name="home.region_formats_status_one" xml:space="preserve">
     <value>{0} format changed by WinTune</value>
+  </data>
+  <data name="action.pending" xml:space="preserve">
+    <value>{0} changes pending</value>
+  </data>
+  <data name="action.pending_one" xml:space="preserve">
+    <value>{0} change pending</value>
+  </data>
+  <data name="confirm.rollback.body_one" xml:space="preserve">
+    <value>Restore {0} extension to its state before WinTune?</value>
+  </data>
+  <data name="confirm.restore_tweaks.body_one" xml:space="preserve">
+    <value>Put {0} setting back exactly as it was before WinTune changed it?</value>
+  </data>
+  <data name="report.applied_rules_one" xml:space="preserve">
+    <value>Applied {0} extension</value>
+  </data>
+  <data name="report.restored_rules_one" xml:space="preserve">
+    <value>Restored {0} extension</value>
+  </data>
+  <data name="report.applied_tweaks_one" xml:space="preserve">
+    <value>Applied {0} tweak</value>
+  </data>
+  <data name="report.restored_tweaks_one" xml:space="preserve">
+    <value>Restored {0} tweak</value>
+  </data>
+  <data name="report.errors_one" xml:space="preserve">
+    <value>, {0} error (first: {1})</value>
+  </data>
+  <data name="report.warnings_one" xml:space="preserve">
+    <value>, {0} warning</value>
+  </data>
+  <data name="notice.fix_problems_one" xml:space="preserve">
+    <value>Nothing applied: fix {0} rule problem first ({1}).</value>
+  </data>
+  <data name="history.ok_one" xml:space="preserve">
+    <value>{0} ok</value>
+  </data>
+  <data name="history.errors" xml:space="preserve">
+    <value>{0} errors</value>
+  </data>
+  <data name="history.errors_one" xml:space="preserve">
+    <value>{0} error</value>
+  </data>
+  <data name="home.drift_one" xml:space="preserve">
+    <value>{0} setting was changed by Windows or another app</value>
+  </data>
+  <data name="home.rules_active" xml:space="preserve">
+    <value>{0} active</value>
+  </data>
+  <data name="home.rules_active_one" xml:space="preserve">
+    <value>{0} active</value>
+  </data>
+  <data name="home.rules_changed" xml:space="preserve">
+    <value>{0} changed</value>
+  </data>
+  <data name="home.rules_changed_one" xml:space="preserve">
+    <value>{0} changed</value>
+  </data>
+  <data name="home.custom_suffix_one" xml:space="preserve">
+    <value> · {0} custom</value>
+  </data>
+  <data name="icons.imported_one" xml:space="preserve">
+    <value>Imported {0} of {1} .ico file.</value>
+  </data>
+  <data name="home.menu_entries" xml:space="preserve">
+    <value>{0} entries</value>
+  </data>
+  <data name="home.menu_entries_one" xml:space="preserve">
+    <value>{0} entry</value>
+  </data>
+  <data name="home.menu_hidden" xml:space="preserve">
+    <value>{0} hidden</value>
+  </data>
+  <data name="home.menu_hidden_one" xml:space="preserve">
+    <value>{0} hidden</value>
+  </data>
+  <data name="home.startup_apps" xml:space="preserve">
+    <value>{0} apps</value>
+  </data>
+  <data name="home.startup_apps_one" xml:space="preserve">
+    <value>{0} app</value>
+  </data>
+  <data name="home.startup_off" xml:space="preserve">
+    <value>{0} turned off</value>
+  </data>
+  <data name="home.startup_off_one" xml:space="preserve">
+    <value>{0} turned off</value>
+  </data>
+  <data name="home.env_vars" xml:space="preserve">
+    <value>{0} variables</value>
+  </data>
+  <data name="home.env_vars_one" xml:space="preserve">
+    <value>{0} variable</value>
+  </data>
+  <data name="home.env_folders" xml:space="preserve">
+    <value>{0} folders in Path</value>
+  </data>
+  <data name="home.env_folders_one" xml:space="preserve">
+    <value>{0} folder in Path</value>
+  </data>
+  <data name="report.applied_menu_one" xml:space="preserve">
+    <value>Applied {0} context menu entry</value>
+  </data>
+  <data name="report.restored_menu_one" xml:space="preserve">
+    <value>Restored {0} context menu entry</value>
+  </data>
+  <data name="report.removed_menu_one" xml:space="preserve">
+    <value>Removed {0} context menu entry</value>
+  </data>
+  <data name="report.removed_menu_also_one" xml:space="preserve">
+    <value>removed {0}</value>
+  </data>
+  <data name="report.applied_startup_one" xml:space="preserve">
+    <value>{0} startup change applied</value>
+  </data>
+  <data name="report.restored_startup_one" xml:space="preserve">
+    <value>{0} startup app restored</value>
+  </data>
+  <data name="report.applied_environment_one" xml:space="preserve">
+    <value>{0} environment change applied</value>
+  </data>
+  <data name="report.restored_environment_one" xml:space="preserve">
+    <value>{0} variable restored</value>
+  </data>
+  <data name="report.applied_mouse_keyboard_one" xml:space="preserve">
+    <value>{0} setting applied</value>
+  </data>
+  <data name="report.restored_mouse_keyboard_one" xml:space="preserve">
+    <value>{0} setting restored</value>
+  </data>
+  <data name="report.applied_visual_effects_one" xml:space="preserve">
+    <value>{0} setting applied</value>
+  </data>
+  <data name="report.restored_visual_effects_one" xml:space="preserve">
+    <value>{0} setting restored</value>
+  </data>
+  <data name="report.applied_region_formats_one" xml:space="preserve">
+    <value>{0} format applied</value>
+  </data>
+  <data name="report.restored_region_formats_one" xml:space="preserve">
+    <value>{0} format restored</value>
   </data>
 </root>

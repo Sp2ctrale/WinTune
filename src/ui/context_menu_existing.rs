@@ -544,7 +544,7 @@ mod tests {
         let shown = texts(&mut app, &ctx);
         assert!(shown.contains(&will_hide), "{shown:?}");
         assert!(
-            shown.contains(&app.tr.t_args("menu.pending", &[&1])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 1)),
             "{shown:?}"
         );
 

@@ -1142,12 +1142,57 @@ fn known_history_labels_are_translated_and_unknown_ones_kept() {
 }
 
 #[test]
-fn menu_pending_resolves_to_its_texts_in_both_languages() {
-    assert_eq!(Tr::new("en").t_args("menu.pending", &[&3]), "3 not applied");
-    let fr = Tr::new("fr").t_args("menu.pending", &[&3]);
-    assert_ne!(fr, "menu.pending");
-    assert_ne!(fr, "3 not applied");
-    assert!(fr.contains('3'), "{fr}");
+fn pending_changes_take_the_singular_or_the_plural_in_both_languages() {
+    use super::messages::pending;
+    let (en, fr) = (Tr::new("en"), Tr::new("fr"));
+    assert_eq!(pending(en, 1), "1 change pending");
+    assert_eq!(pending(en, 3), "3 changes pending");
+    assert_eq!(pending(fr, 1), "1 modification en attente");
+    assert_eq!(pending(fr, 3), "3 modifications en attente");
+    // French counts 0 as singular, English as plural.
+    assert!(fr.is_one(0) && !en.is_one(0));
+}
+
+#[test]
+fn no_shipped_text_uses_a_parenthesised_plural() {
+    let re = regex::Regex::new(r"\w\((?:s|es|x|e|ies)\)").unwrap();
+    for (code, _) in Tr::languages() {
+        for (key, value) in keys_of(code).unwrap() {
+            assert!(
+                !re.is_match(value),
+                "{code}: {key:?} uses a \"(s)\" plural: {value:?}; add a {key}_one key"
+            );
+        }
+    }
+}
+
+#[test]
+fn each_catalog_keeps_one_style_of_quotes_and_apostrophes() {
+    for (code, _) in Tr::languages() {
+        let values = keys_of(code).unwrap();
+        // English quotes with “ ”, French with « »: a straight " is a slip.
+        // The engine's own drift text keeps its straight quotes.
+        for (key, value) in values {
+            if key != "drift.value_differs" {
+                assert!(!value.contains('"'), "{code}: {key:?} has a straight \"");
+            }
+        }
+        // One apostrophe for the whole catalog.
+        let curly: Vec<&String> = values.keys().filter(|k| values[*k].contains('’')).collect();
+        assert!(
+            curly.is_empty(),
+            "{code}: ’ where the catalog uses ': {curly:?}"
+        );
+    }
+}
+
+#[test]
+fn every_one_key_has_its_other_form() {
+    let en = keys_of("en").expect("English catalog");
+    for key in en.keys().filter(|k| k.ends_with("_one")) {
+        let other = key.trim_end_matches("_one");
+        assert!(en.contains_key(other), "{key:?} has no {other:?}");
+    }
 }
 
 #[test]

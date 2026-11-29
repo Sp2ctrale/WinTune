@@ -125,8 +125,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let status = match self.env_pending_count() {
             0 => tr.t("env.up_to_date"),
-            1 => tr.t("env.pending_one"),
-            pending => tr.t_args("env.pending", &[&pending]),
+            pending => messages::pending(tr, pending),
         };
         let disabled_reason = self.env_apply_disabled_reason();
         let p = kit::current_palette(ctx);
@@ -1135,7 +1134,7 @@ mod tests {
 
         let shown = texts(&mut app, &ctx);
         assert!(shown.contains(&app.tr.t("env.pill.moved")), "{shown:?}");
-        assert!(shown.contains(&app.tr.t("env.pending_one")));
+        assert!(shown.contains(&crate::i18n::messages::pending(app.tr, 1)));
         apply_and_accept(&mut app, &ctx);
 
         assert_eq!(
@@ -1187,7 +1186,7 @@ mod tests {
             2,
             "{shown:?}"
         );
-        assert!(shown.contains(&app.tr.t("env.pending_one")));
+        assert!(shown.contains(&crate::i18n::messages::pending(app.tr, 1)));
         click_key(&mut app, &ctx, "tweaks.apply");
         assert!(app.pending_confirm.is_some(), "removals were not confirmed");
         app.resolve_confirm(&ctx, true);
@@ -1636,7 +1635,7 @@ mod tests {
             app.tr.t("env.pill.will_delete"),
             app.tr.t("env.pill.will_add"),
             app.tr.t("env.pill.uses_refs"),
-            app.tr.t_args("env.pending", &[&4]),
+            crate::i18n::messages::pending(app.tr, 4),
             app.tr.t("tweaks.discard"),
             "NEW".to_string(),
         ] {
@@ -1712,14 +1711,14 @@ mod tests {
             .vars
             .insert(VarKey::Existing("a".into()), edit("A"));
         let shown = texts(&mut app, &ctx);
-        let one = app.tr.t("env.pending_one");
+        let one = crate::i18n::messages::pending(app.tr, 1);
         assert!(shown.contains(&one), "{one:?} not drawn: {shown:?}");
 
         app.env_pending
             .vars
             .insert(VarKey::Existing("b".into()), edit("B"));
         let shown = texts(&mut app, &ctx);
-        let two = app.tr.t_args("env.pending", &[&2]);
+        let two = crate::i18n::messages::pending(app.tr, 2);
         assert!(shown.contains(&two), "{two:?} not drawn: {shown:?}");
     }
 

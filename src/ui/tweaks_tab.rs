@@ -291,7 +291,11 @@ impl WinTuneApp {
             title: tr.t("confirm.restore_tweaks.title"),
             message: format!(
                 "{}\n\n{}",
-                tr.t_args("confirm.restore_tweaks.body", &[&ids.len()]),
+                tr.plural(
+                    ids.len(),
+                    tr.t_args("confirm.restore_tweaks.body_one", &[&ids.len()]),
+                    tr.t_args("confirm.restore_tweaks.body", &[&ids.len()]),
+                ),
                 titles.join("\n")
             ),
             confirm_label: tr.t("confirm.restore"),
@@ -391,7 +395,7 @@ impl WinTuneApp {
         let pending = self
             .pending_tweak_changes_in(Self::tweak_groups_of(tab))
             .len();
-        let status = (pending > 0).then(|| tr.t_args("tweaks.pending_n", &[&pending]));
+        let status = (pending > 0).then(|| messages::pending(tr, pending));
         let disabled_reason = self.tweak_apply_disabled_reason();
         let p = kit::current_palette(ctx);
         let apply_label = tr.t("tweaks.apply");
@@ -1261,7 +1265,7 @@ mod tests {
     }
 
     fn one_pending(app: &WinTuneApp) -> String {
-        app.tr.t_args("tweaks.pending_n", &[&1])
+        messages::pending(app.tr, 1)
     }
 
     #[test]

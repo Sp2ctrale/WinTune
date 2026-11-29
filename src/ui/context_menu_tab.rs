@@ -149,7 +149,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.menu_pending_count();
         let status = if pending > 0 {
-            tr.t_args("menu.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("menu.up_to_date")
         };

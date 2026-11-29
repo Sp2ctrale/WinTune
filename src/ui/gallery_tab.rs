@@ -135,9 +135,12 @@ impl WinTuneApp {
             .filter(|(src, dest)| fs::copy(src, dest).is_ok())
             .count();
         self.reload_gallery();
-        let text = self.tr.t_args(
-            "icons.imported",
-            &[&imported.to_string(), &files.len().to_string()],
+        let (tr, total) = (self.tr, files.len());
+        // The form follows the number of files offered.
+        let text = tr.plural(
+            total,
+            tr.t_args("icons.imported_one", &[&imported, &total]),
+            tr.t_args("icons.imported", &[&imported, &total]),
         );
         self.notify(kit::ToastKind::Success, text);
     }
@@ -348,7 +351,7 @@ mod tests {
         let out = frame(&mut app, &ctx, input(vec![]));
         let texts = drawn_texts(&out);
         assert!(
-            texts.contains(&"No icon matches \"zzz\".".to_string()),
+            texts.contains(&"No icon matches “zzz”.".to_string()),
             "{texts:?}"
         );
         assert!(!texts.iter().any(|t| t.starts_with("No icons in")));

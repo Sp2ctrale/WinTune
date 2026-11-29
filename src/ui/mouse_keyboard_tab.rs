@@ -169,7 +169,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.mk_pending_count();
         let status = if pending > 0 {
-            tr.t_args("mk.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("mk.up_to_date")
         };
@@ -663,7 +663,7 @@ mod tests {
         let shown = texts(&mut app, &ctx);
         for want in [
             app.tr.t("mk.pill.not_applied"),
-            app.tr.t_args("mk.pending", &[&1]),
+            crate::i18n::messages::pending(app.tr, 1),
             app.tr.t("tweaks.discard"),
         ] {
             assert!(shown.contains(&want), "{want:?} not drawn: {shown:?}");

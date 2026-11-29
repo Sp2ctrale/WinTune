@@ -303,7 +303,12 @@ impl WinTuneApp {
             .map(|(_, p)| crate::i18n::messages::rule_problem(tr, p))
             .collect();
         if let Some(first) = problems.first() {
-            let text = tr.t_args("notice.fix_problems", &[&problems.len(), first]);
+            let n = problems.len();
+            let text = tr.plural(
+                n,
+                tr.t_args("notice.fix_problems_one", &[&n, first]),
+                tr.t_args("notice.fix_problems", &[&n, first]),
+            );
             self.notify_details(ToastKind::Error, text, problems.join("\n"));
             return;
         }
@@ -1444,7 +1449,7 @@ mod tests {
         app.show_report(super::super::ReportKind::AppliedRules, &report);
 
         let shown = app.last_notice();
-        assert!(shown.contains("1 error(s)"), "{shown}");
+        assert!(shown.contains("1 error (first:"), "{shown}");
         assert!(shown.contains("Error: .b: x"), "{shown}");
     }
 
@@ -1744,7 +1749,7 @@ mod tests {
 
         let toast = app.last_notice();
         assert!(
-            toast.starts_with("Applied 1 context menu entry(ies), removed 2"),
+            toast.starts_with("Applied 1 context menu entry, removed 2"),
             "{toast}"
         );
         assert!(!toast.contains("Software"), "{toast}");
@@ -1764,7 +1769,7 @@ mod tests {
         run_until_idle(&mut app, &ctx);
         let toast = app.last_notice();
         assert!(
-            toast.starts_with("Removed 2 context menu entry(ies)"),
+            toast.starts_with("Removed 2 context menu entries"),
             "{toast}"
         );
     }
@@ -1918,7 +1923,7 @@ mod tests {
         assert!(last.errors.is_empty(), "{:?}", last.errors);
         assert!(app.startup_pending.is_empty());
         assert!(
-            app.last_notice().starts_with("1 startup change(s) applied"),
+            app.last_notice().starts_with("1 startup change applied"),
             "{}",
             app.last_notice()
         );
@@ -2078,7 +2083,7 @@ mod tests {
         assert_eq!(app.env_pending, EnvPending::default());
         assert!(
             app.last_notice()
-                .starts_with("1 environment change(s) applied"),
+                .starts_with("1 environment change applied"),
             "{}",
             app.last_notice()
         );
@@ -2367,7 +2372,7 @@ mod tests {
         assert_eq!(files.len(), 1, "{files:?}");
         assert!(files[0].to_string_lossy().ends_with("-mouse-keyboard.reg"));
         assert!(
-            app.last_notice().starts_with("1 setting(s) applied"),
+            app.last_notice().starts_with("1 setting applied"),
             "{}",
             app.last_notice()
         );
@@ -2448,7 +2453,7 @@ mod tests {
             ("Mouse & keyboard", "Restore")
         );
         assert!(
-            app.last_notice().starts_with("1 setting(s) restored"),
+            app.last_notice().starts_with("1 setting restored"),
             "{}",
             app.last_notice()
         );
@@ -2693,7 +2698,7 @@ mod tests {
         assert_eq!(files.len(), 1, "{files:?}");
         assert!(files[0].to_string_lossy().ends_with("-visual-effects.reg"));
         assert!(
-            app.last_notice().starts_with("1 setting(s) applied"),
+            app.last_notice().starts_with("1 setting applied"),
             "{}",
             app.last_notice()
         );
@@ -2788,7 +2793,7 @@ mod tests {
         );
         assert!(last.errors.is_empty(), "{:?}", last.errors);
         assert!(
-            app.last_notice().starts_with("1 setting(s) restored"),
+            app.last_notice().starts_with("1 setting restored"),
             "{}",
             app.last_notice()
         );
@@ -2944,7 +2949,7 @@ mod tests {
         assert_eq!(files.len(), 1, "{files:?}");
         assert!(files[0].to_string_lossy().ends_with("-region-formats.reg"));
         assert!(
-            app.last_notice().starts_with("1 format(s) applied"),
+            app.last_notice().starts_with("1 format applied"),
             "{}",
             app.last_notice()
         );
@@ -3116,7 +3121,7 @@ mod tests {
         assert!(last.errors.is_empty(), "{:?}", last.errors);
         assert_eq!(reg_files(&app).len(), 1, "no .reg for a restore");
         assert!(
-            app.last_notice().starts_with("1 format(s) restored"),
+            app.last_notice().starts_with("1 format restored"),
             "{}",
             app.last_notice()
         );

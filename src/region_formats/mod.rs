@@ -38,7 +38,7 @@ mod tests {
 
     /// Whether the Region formats section of `doc` names every format id,
     /// every `LCTYPE` in the table's uppercase hex, the backing key, the
-    /// store file, the three calls and the pre-merge checklist. The first
+    /// store file, the two calls, the flag and the pre-merge checklist. The first
     /// missing text, if any.
     fn first_missing(doc: &str) -> Option<String> {
         let section = rf_section(doc);

@@ -862,8 +862,9 @@ translated in `i18n/messages.rs`; report detail lines stay English.
   `Win32_Globalization` added, winreg 0.52 for the read-only `.reg`. No new
   crate.
 - Never write `HKCU\Control Panel\International` or any other key; every
-  `SetLocaleInfoW` on the job worker thread. The preview calls of 5.2 are
-  the only Windows calls on the UI thread, and they are read-only.
+  `SetLocaleInfoW` on the job worker thread. The only Windows calls on the
+  UI thread are the read-only preview calls of 5.2 and the "Open Windows
+  region settings" button's `ShellExecuteW` (final-review F3).
 - Tests use `FakeRegion`; nothing calls a real SET. The `.reg` export reads
   a sandbox under `HKCU\Software\WinTuneTest\<unique>` and writes to a temp
   folder.
@@ -1074,3 +1075,9 @@ on by the controller. Binding; each is also written where it applies.
 - **R14 (broadcast timeout):** 5000 ms, as `broadcast_environment`, not
   2000 ms; one shared constant `sysparams::SETTINGCHANGE_TIMEOUT_MS` used
   by both broadcasts (5.5 step 8, 5.9).
+- **R2 at Apply (final review F1):** R2 runs only when a scan runs, so
+  Apply also compares the locale read after the step-3 reads with the last
+  locale a scan read (`rf_last_locale`). When both are known and differ,
+  the Apply is refused with `RfProblem::LocaleChanged` before the pair
+  rules, any snapshot, the store save, the `.reg` or any SET. The scan
+  after the job then drops the pending choices (5.5 step 3).

@@ -9,7 +9,9 @@ kept and carries a **Conflict:** note. Evidence: `recon-region-formats.md`,
 each claim tagged DOCUMENTED / OBSERVED / FOLKLORE, summarised in section 3,
 plus the Learn pages fetched for this spec (3.7). Learn pages are named by
 their path under `https://learn.microsoft.com/en-us/windows/win32/`. French
-name: "Formats régionaux".
+name: "Formats régionaux". Amended after the builder check: the
+controller's rulings are written into the text where they apply, marked
+**(ruling Rn)**, and listed in 9.1.
 
 ## 1. Intent
 
@@ -294,7 +296,9 @@ A catalog test pins each against its windows-sys constant.
 (3.4); 80 including the NUL is documented only for `SSHORTDATE`,
 `SLONGDATE` and `STIMEFORMAT`. The decision stands: `short_time` is limited
 to 79, tagged FOLKLORE in the reference doc (the recon's FOLKLORE 80), on
-the reasoning that the short time is derived from the long time.
+the reasoning that the short time is derived from the long time. The
+controller kept it (ruling R13) and it is checked on a real PC as
+checklist item 12 (7.3).
 
 All values are Windows' own text form, compared exactly as UTF-16 (a
 `String` decoded from UTF-16; fr-FR uses U+202F as its grouping symbol, so
@@ -314,9 +318,17 @@ cosmetic)**: the live value (tagged "Current"), the locale default (tagged
 "Windows default") when it differs from the live value, the fixed list
 below without duplicates, then "Custom…". Each entry reads "<preview>
 (<picture>)", for example "09/03/2026 (dd/MM/yyyy)", so the user picks by
-result. "Custom…" (also selected when the pending value is in no entry)
-shows a `kit::text_field` holding the pending picture, 79 units max. Under
-the control, the live preview of the shown picture (pending, else live).
+result. "Custom…" shows a `kit::text_field` holding the picture, 79 units
+max. **(ruling R1)** Whether the field shows is a per-row "custom open" UI
+flag, not derived from the pending value: picking "Custom…" sets it and
+seeds the field with the shown value (pending, else live); it stays set
+while the user types, even when the text passes through a fixed entry or
+equals the live value (which drops the pending value), and is cleared only
+when another entry is picked (or by ruling R2). The flag is also set when
+a pending value is in no entry. Under the control, the live preview of the
+shown picture (pending, else live). The "Windows default" entry is shown
+disabled, with the hover reason of 5.3 "Values Windows itself supplies",
+when that default fails 5.3 **(ruling R4)**.
 
 The fixed lists **(spec call: cost if wrong, a wanted pattern is one
 "Custom…" away)**. Every entry passes 5.3. Unquoted `/`, `.`, `-`, `:` and
@@ -360,7 +372,11 @@ a real separator; cost: none)**. Wherever a symbol is shown outside its
 field (menus, History, the "Current" entry), it is shown in quotes, and a
 value holding a whitespace or invisible character is followed by its code
 points, for example `" " (U+202F)`; an empty value shows "(empty)" **(spec
-call: fr-FR's separators print blank; cost: cosmetic)**.
+call: fr-FR's separators print blank; cost: cosmetic)**. **(ruling R12)**
+The suffix is triggered by any character that is `char::is_whitespace` or a
+Unicode format character (general category Cf, from a small local table:
+no new crate), and then every code point of the value is listed, not only
+the invisible ones.
 
 **Enumerations.** Labels are WinTune strings in English and French
 **(spec call: not the locale's own day names, so the page reads in the
@@ -371,7 +387,10 @@ app's language; cost: cosmetic)**:
   with Monday first and the Gregorian calendar, DOCUMENTED).
 - `decimal_digits`, `currency_decimal_digits`: 0..9, each labelled with a
   sample `1` followed by the decimal symbol and that many zeros (`1`,
-  `1,0`, `1,00`, …) **(spec call; cost: cosmetic)**.
+  `1,0`, `1,00`, …) **(spec call; cost: cosmetic)**. The symbol is the
+  pending-or-live `decimal_symbol` for `decimal_digits` and the
+  pending-or-live `currency_decimal_symbol` for `currency_decimal_digits`
+  **(ruling R8)**.
 - `digit_grouping`: exactly Learn's four specifications (decision), each
   with a sample of 123456789 grouped with the pending-or-live grouping
   symbol **(spec call: one number for all four, so they compare; Learn's
@@ -448,6 +467,12 @@ Metric (0) / U.S. (1).
 **New kit pieces (decision):** `kit::dropdown` wraps `egui::ComboBox`
 (disabled reason on hover); `kit::text_field` is a `TextEdit` with a
 maximum length in UTF-16 units and an error state. Both use kit tokens only.
+**(ruling R4)** Besides the whole-control disabled reason, each
+`kit::dropdown` entry has its own enabled flag and hover reason; a
+disabled entry cannot be picked. **(ruling R11)** The `kit::text_field`
+maximum is a hard cap on typing and paste (text past it is cut at a
+character boundary, never inside a surrogate pair), so the page never shows
+a length error; the length rule stays in `validate.rs` for the engine.
 
 ### 5.3 Validation
 
@@ -456,7 +481,11 @@ nothing written, and is shown inline under the row while editing
 (`SettingRow::show_with_note`). The Apply button is disabled while any
 pending value fails, with the reason "Fix the values marked in red first"
 **(spec call: the engine refuses anyway; cost: none)**. Each failure is an
-enum (`RfRule`) translated in `i18n/messages.rs`.
+enum (`RfRule`) translated in `i18n/messages.rs`. **(ruling R3)** "Marked
+in red" is the `kit::text_field` error state (every invalid pending value
+comes from a text field); the rule's text goes in the row's note
+(`show_with_note`, secondary text as today). A pair-rule failure (decimal =
+grouping) is shown on every row of the pair that has a pending value.
 
 Every value (decisions):
 - Length in UTF-16 units at most the 5.1 limit.
@@ -475,7 +504,9 @@ Separators and symbols (decisions):
 - `decimal_symbol` != `grouping_symbol` and `currency_decimal_symbol` !=
   `currency_grouping_symbol`, on the resulting values (pending, else live).
   The page checks this against the scan; the engine checks it against its
-  own GETs (5.5 step 3).
+  own GETs (5.5 step 3). **(ruling R9)** When the partner row is locked
+  (its scan GET failed), the page cannot check the pair: Apply stays
+  enabled and the engine refuses with `Unreadable` (5.5 step 3).
 
 Date pictures (`short_date`, `long_date`), decisions:
 - Not empty; quotes balanced; unquoted ASCII letters only from `d`, `M`,
@@ -506,7 +537,8 @@ original with no check beyond no NUL (decision). A locale default goes
 through 5.3 like any pending value: when it fails (for example a
 `short_time` default that is a `;` list), the row's "Windows default" item
 is disabled with the hover reason "Windows' default for this format uses a
-form WinTune does not write", and the "Format defaults" preset skips that
+form WinTune does not write", so is the picture dropdown's "Windows
+default" entry **(ruling R4)**, and the "Format defaults" preset skips that
 row. Cost if wrong: such a default cannot be chosen from WinTune; Restore
 original still works. Checklist item 10 looks for such defaults.
 
@@ -581,27 +613,42 @@ or companions):
 7. **Forget** each snapshot whose readback equals its original value; save
    the store if it changed (failure: `StoreNotSaved`). The comparison is on
    the value only, not the locale **(spec call: Windows shows the original
-   again either way; cost: none)**.
+   again either way; cost: none)**. **(ruling R6)** A refused SET has no
+   readback: its after value is the live value read in step 3 (unchanged),
+   so a first-touch snapshot taken by this Apply is forgotten, as Visual
+   effects does (`Written::Refused`).
 8. **Broadcast:** if at least one SET succeeded, call the injected
    `notify_intl` once. Real: `SendMessageTimeoutW(HWND_BROADCAST,
-   WM_SETTINGCHANGE, 0, "intl", SMTO_ABORTIFHUNG, 2000, …)`, the result
+   WM_SETTINGCHANGE, 0, "intl", SMTO_ABORTIFHUNG, 5000, …)`, the result
    ignored like `broadcast_environment` **(spec call: a timeout is not an
-   error; cost: none)**. **Note:** the decisions say 2000 ms "like
-   broadcast_environment"; that function uses 5000 ms (OBSERVED,
-   `src/environment/engine.rs` line 144). 2000 ms ships, as decided.
+   error; cost: none)**. **(ruling R14)** The timeout is 5000 ms, the same
+   as `broadcast_environment` (OBSERVED, `src/environment/engine.rs` line
+   144), not the 2000 ms of the decisions: one shared constant
+   `SETTINGCHANGE_TIMEOUT_MS` = 5000 in `src/sysparams/mod.rs`, used by
+   both broadcasts (the literal in `broadcast_environment` is replaced by
+   it; its behaviour does not change).
 
 The report (`RfReport { report: OperationReport, issues: Vec<RfIssue> }`)
 lists every success and failure; `report.errors[i]` is the English text of
 `issues[i]` for History. Pending choices: cleared after a clean Apply, kept
 after a refused or partial one; each scan drops those the live value
-already matches. No confirmation dialog **(spec call, as Visual effects:
-nothing here locks the user out and History undoes it)**.
+already matches. **(ruling R2)** When a scan returns a locale name
+different from the previous successful scan's locale name (both known),
+every pending choice is dropped, every row's "custom open" flag is reset
+and a toast says the regional format changed and the pending changes were
+cleared (`rf.locale_changed`). The first scan after launch has no previous
+locale, so nothing is dropped; a scan whose locale name failed neither
+drops nor replaces the remembered name. No confirmation dialog **(spec
+call, as Visual effects: nothing here locks the user out and History
+undoes it)**.
 
 Problems (refused before any SET): `Invalid { id, rule }`,
 `UnknownSetting`, `Unreadable { id, code }`, `LocaleUnknown(code)`,
 `WrongAccount { process, session }`, `AccountUnknown`, `NotSaved`,
-`NoOriginal`. Failures (per id, after writing started): `SetFailed`,
-`Unverified`, `Mismatch`, `StoreNotSaved`.
+`NoOriginal`. In a restore, `UnknownSetting`, `NoOriginal` and a stored
+original holding a NUL are per id: reported, that id skipped, the others
+restored (rulings R5, R7, 5.6). Failures (per id, after writing started):
+`SetFailed`, `Unverified`, `Mismatch`, `StoreNotSaved`.
 
 **Swapping the decimal and grouping symbols in one Apply** (for example
 `,`/`.` to `.`/`,`): catalog order writes `decimal_symbol` first, so for a
@@ -613,9 +660,12 @@ documented dependency; cost: a swap may need two Applies)**.
 ### 5.6 Restore
 
 From a row or History, after a confirmation (decisions): account check;
-`NoOriginal` / `UnknownSetting` per id; write the stored original value
-exactly, with no validation beyond no NUL (a `short_time` `;` list is
-written as it was); read back; forget the snapshot on a match; save the
+`NoOriginal` / `UnknownSetting` per id, each reported while the other ids
+are still restored, as `restore_visual_effects` does **(ruling R5)**;
+write the stored original value exactly, with no validation beyond no NUL
+(a `short_time` `;` list is written as it was); a stored original holding
+a NUL is the problem `Invalid { id, rule: Nul }` for that id, which is
+skipped while the others are still restored **(ruling R7)**; read back; forget the snapshot on a match; save the
 store if it changed; `notify_intl` once if at least one SET succeeded
 **(spec call: the same rule as Apply)**. No `.reg` for a restore. Restored
 ids lose their pending choices. Restore order: catalog order.
@@ -640,7 +690,9 @@ ids lose their pending choices. Restore order: catalog order.
   - **Format defaults:** every row to its locale default, skipping rows
     whose default could not be read or fails 5.3, with a toast "{0}
     formats kept: Windows' default could not be used" when any is skipped
-    **(spec call; cost: one string)**.
+    **(spec call; cost: one string)**. **(ruling R10)** The count `{0}`
+    covers only rows with a readable live value whose default could not be
+    read or fails 5.3; locked rows are left out of it.
   - Locked rows (failed GET) are never filled by a preset.
 
 ### 5.8 Locale handling
@@ -650,6 +702,10 @@ Decisions, with the spec's details:
   the display name (5.4).
 - Each snapshot stores the locale name at snapshot time. Apply keeps
   first-touch snapshots as they are, even after the locale changed.
+- **(ruling R2)** Pending choices do not survive a locale change: a scan
+  whose locale name differs from the previous successful scan's drops them
+  all, resets every "custom open" flag and shows the toast
+  `rf.locale_changed` (5.5). Snapshots are not touched.
 - A restore whose snapshot locale differs from the current one still runs;
   its confirm dialog adds one line naming both: "Saved under fr-FR; your
   format is now en-US." For several ids with several locales, one line per
@@ -689,7 +745,9 @@ Decisions, with the spec's details:
   save_json}`, `clock::now_local`, `RegTarget`.
 - **`notify_intl`:** a new `broadcast_intl()` in the module's backend, not
   a change to `environment` **(spec call: keeps the PR out of a shipped
-  module; folding both into one helper later is mechanical)**.
+  module; folding both into one helper later is mechanical)**. The one
+  exception is the timeout constant of ruling R14: `broadcast_environment`
+  uses `sysparams::SETTINGCHANGE_TIMEOUT_MS` instead of its literal 5000.
 - **`AppEnv`:** `region: Arc<dyn RegionApi>`, `rf_store_path`,
   `notify_intl: Arc<dyn Fn() + Send + Sync>`, and `open_region_settings:
   Arc<dyn Fn() -> bool + Send + Sync>` (real: `ShellExecuteW(NULL, "open",
@@ -711,7 +769,9 @@ values, defaults, account, locale, display_name }`: `get` and
 name. A failed `get` locks the row (control disabled, error on hover); a
 failed `get_default` disables only the "Windows default" item. A failed
 locale name shows "Regional format: unknown" on the card; a failed display
-name shows the locale name alone **(spec call; cost: cosmetic)**. No
+name shows the locale name alone **(spec call; cost: cosmetic)**. A scan
+whose locale name differs from the previous successful one drops the
+pending choices (ruling R2, 5.5). No
 `WM_SETTINGCHANGE` listener **(spec call, as Visual effects; cost: a change
 made in Settings while WinTune is open shows at the next scan)**.
 
@@ -760,7 +820,10 @@ made in Settings while WinTune is open shows at the next scan)**.
   as the picture text, symbols quoted with code points, enumerations by
   label, and the three format enumerations by Learn's own example string
   (`-1.1`, `($1.1)`) **(spec call: stable, independent of today's symbols;
-  cost: the History text uses `.` and `$`)**. Item and group restore run
+  cost: the History text uses `.` and `$`)**. `digit_grouping`,
+  `decimal_digits` and `currency_decimal_digits`, whose page labels are
+  samples built from today's symbols, are shown by their raw value (`3;0`,
+  `2`) **(ruling R8)**. Item and group restore run
   the restore job (5.6), with the locale line of 5.8 in the confirm.
 - **Home tile:** "{0} formats changed by WinTune" / "1 format changed by
   WinTune", this user's snapshot count, opening the page. No drift count
@@ -784,6 +847,7 @@ translated in `i18n/messages.rs`; report detail lines stay English.
   `rf.windows_default`, `rf.default_unusable`, `rf.restore_original`,
   `rf.pill.not_applied`, `rf.preview_error` ("Windows can't show this
   format"), `rf.saved_under`, `rf.confirm.other_locale`,
+  `rf.locale_changed` (ruling R2),
   `rf.value.empty`, `rf.value.day.<0..6>`, `rf.value.week.<0..2>`,
   `rf.value.metric`, `rf.value.us`, `rf.rule.*` (5.3), `rf.problem.*`,
   `rf.failure.*`, `rf.banner.wrong_account`, `rf.apply_blocked_invalid`.
@@ -848,18 +912,33 @@ Fake backend only; never a real SET (decision).
   no `notify_intl`; first touch snapshots value and locale and a second
   Apply keeps it; SET failure, readback failure and mismatch are reported
   and the next id is still written; write order is catalog order; forget
-  on match; `notify_intl` exactly once when a SET succeeded, never when none
-  did. Restore: `NoOriginal`, `UnknownSetting`, writes the stored value
-  exactly (a `;` list included), no `.reg`, forget on match, runs when the
-  locale changed.
+  on match; a refused SET forgets the first-touch snapshot it took (ruling
+  R6); `notify_intl` exactly once when a SET succeeded, never when none
+  did. Restore: `NoOriginal`, `UnknownSetting` and a stored NUL
+  (`Invalid { id, rule: Nul }`) each reported while the other ids are
+  still restored (rulings R5, R7), writes the stored value exactly (a `;`
+  list included), no `.reg`, forget on match, runs when the locale
+  changed.
 - **UI (headless, `TempIcons`):** the page draws in both languages
   (`shell_pages_draw_no_english_only_text_in_french`); a live value outside
-  a list shows "Current: …"; "Custom…" shows the field; an invalid value
-  shows its inline error and disables Apply; a failed preview shows
-  `rf.preview_error`; a locked row; the account banner; presets fill
-  pending only and skip unusable defaults; "Windows default" disabled
-  cases; the restore confirm shows the locale line; History rows and the
-  Home tile.
+  a list shows "Current: …"; "Custom…" shows the field, and the field stays
+  open while the typed text passes through a fixed entry or equals the
+  live value (ruling R1); an invalid value shows its inline error and
+  disables Apply, and a pair failure marks every pending row of the pair
+  (ruling R3); a locked partner leaves Apply enabled (ruling R9); a failed
+  preview shows `rf.preview_error`; a locked row; the account banner;
+  presets fill pending only and skip unusable defaults, the skipped count
+  leaving out locked rows (ruling R10); "Windows default" disabled cases,
+  the dropdown entry included (ruling R4); a scan with another locale
+  drops every pending choice, closes every custom field and shows
+  `rf.locale_changed`, while the first scan after launch drops nothing
+  (ruling R2); the restore confirm shows the locale line; History rows
+  (raw values for the three ruling R8 rows) and the Home tile.
+- **Kit:** `kit::dropdown` with a disabled entry that cannot be picked
+  (ruling R4); `kit::text_field` caps typed and pasted text at its maximum
+  in UTF-16 units, a character outside the BMP counting 2 (ruling R11).
+- **Symbol display (pure):** the code-point suffix for U+202F, U+00A0,
+  U+200B (Cf) and a plain space, none for `,` (ruling R12).
 - **One real read-only test** (as the other modules): every `get` and
   `get_default`, `locale_name`, `display_name`, and `format_date` /
   `format_time` of `yyyy-MM-dd` / `HH:mm` on the sample instant (expects
@@ -890,7 +969,7 @@ Fake backend only; never a real SET (decision).
 ### 7.3 Pre-merge checklist candidates
 
 FOLKLORE to verify on a real PC (decisions: items 1 to 7; items 8 to 11
-are spec calls). The owner records each result.
+are spec calls; item 12 is ruling R13). The owner records each result.
 
 1. Change `short_date`, Apply: the readback (same process, right after
    `SetLocaleInfoW`) shows the new value, with no Mismatch. Result: ______
@@ -920,6 +999,11 @@ are spec calls). The owner records each result.
     preview reads as intended (unquoted `,` included). Result: ______
 11. With `long_time` `h:mm:ss tt`, change `pm_symbol`: record whether the
     preview shows the new marker before or only after Apply. Result: ______
+12. The 79-unit `short_time` limit (FOLKLORE, Conflict of 5.1): set a
+    custom `short_time` of exactly 79 units (for example `HH:mm` followed
+    by a quoted literal of 74 units, quotes included), Apply: it reads back exactly, with
+    no `SetFailed`; record what Settings and the taskbar clock show, then
+    restore it. Result: ______
 
 ## 8. Open questions for the owner
 
@@ -940,3 +1024,53 @@ checklist is run.
 - English and French wording, within the meanings given here.
 - The GET buffer strategy (size call, or a fixed buffer with a retry on
   `ERROR_INSUFFICIENT_BUFFER`).
+
+### 9.1 Builder-check rulings
+
+The builder check (`rf-builder-check.md`, 0 blocking, 12 minor) was ruled
+on by the controller. Binding; each is also written where it applies.
+
+- **R1 (item 1, default):** a per-row "custom open" flag decides whether
+  the "Custom…" field shows; it stays set until another entry is picked,
+  and the field is seeded from the shown value (5.2).
+- **R2 (item 2, overridden):** when a scan returns a locale name
+  different from the previous successful scan's (both known), every
+  pending choice is dropped, every "custom open" flag is reset and the
+  toast `rf.locale_changed` says the regional format changed and the
+  pending changes were cleared. The first scan after launch has no
+  previous locale, so nothing is dropped (5.5, 5.8, 5.10).
+- **R3 (item 3, default):** "marked in red" is the `kit::text_field` error
+  state, the rule's text goes in the row's note; a pair-rule failure shows
+  on every row of the pair that has a pending value (5.3).
+- **R4 (item 4, default):** a picture dropdown's "Windows default" entry
+  that fails 5.3 is disabled with the same hover reason; `kit::dropdown`
+  has a per-entry enabled flag and reason (5.2, 5.3).
+- **R5 (item 5, default):** a restore reports `NoOriginal` /
+  `UnknownSetting` per id and still restores the others, as Visual
+  effects (5.5, 5.6).
+- **R6 (item 6, default):** after a refused SET the live value read in
+  step 3 is the after value, so a first-touch snapshot is forgotten, as
+  Visual effects; tested (5.5 step 7).
+- **R7 (item 7, default):** a stored original holding a NUL is
+  `Invalid { id, rule: Nul }` for that id; the others are still restored
+  (5.6).
+- **R8 (item 8, default):** History shows `digit_grouping`,
+  `decimal_digits` and `currency_decimal_digits` by their raw value; the
+  `currency_decimal_digits` samples use `currency_decimal_symbol` (5.2,
+  5.12).
+- **R9 (item 9, default):** with the pair partner locked, Apply stays
+  enabled and the engine refuses with `Unreadable` (5.3).
+- **R10 (item 10, default):** the "Format defaults" skipped count covers
+  only rows with a readable live value whose default could not be read or
+  fails 5.3; locked rows are left out (5.7).
+- **R11 (item 11, default):** the `kit::text_field` maximum is a hard cap
+  on typing and paste; the length rule stays in `validate.rs` for the
+  engine (5.2).
+- **R12 (item 12, default):** the code-point suffix is triggered by
+  `char::is_whitespace` or a Unicode format character (Cf), and then lists
+  every code point of the value (5.2).
+- **R13 (spec Conflict of 5.1):** the 79-unit `short_time` limit stays,
+  tagged FOLKLORE, and is checklist item 12 (5.1, 7.3).
+- **R14 (broadcast timeout):** 5000 ms, as `broadcast_environment`, not
+  2000 ms; one shared constant `sysparams::SETTINGCHANGE_TIMEOUT_MS` used
+  by both broadcasts (5.5 step 8, 5.9).

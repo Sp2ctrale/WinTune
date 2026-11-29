@@ -31,6 +31,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_RemoteDesktop",
     "Win32_Security_Authentication_Identity",
+    "Win32_Globalization",
 ] }
 raw-window-handle = "0.6"
 image = { version = "0.25", default-features = false, features = ["ico", "png", "bmp"] }

@@ -1,0 +1,14 @@
+//! Region formats: the 22 per-user number, date, time and currency formats
+//! Windows keeps for the signed-in user (short date, decimal symbol, ...).
+//!
+//! Hard rule: WinTune never writes `HKCU\Control Panel\International`. The
+//! values live there, but only `SetLocaleInfoW` changes these values (and
+//! tells running programs); the registry is read for the `.reg` backup only.
+
+mod catalog;
+mod samples;
+mod validate;
+
+pub use catalog::*;
+pub use samples::*;
+pub use validate::*;

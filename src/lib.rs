@@ -13,6 +13,7 @@ pub mod i18n;
 pub mod models;
 pub mod mouse_keyboard;
 pub mod persist;
+pub mod region_formats;
 pub mod regsnap;
 pub mod startup;
 pub mod sysparams;

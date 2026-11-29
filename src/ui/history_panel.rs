@@ -25,6 +25,7 @@ pub(super) enum HistoryFilter {
     Environment,
     MouseKeyboard,
     VisualEffects,
+    RegionFormats,
 }
 
 impl HistoryFilter {
@@ -41,6 +42,7 @@ impl HistoryFilter {
             Self::Environment => stored_module == "Environment variables",
             Self::MouseKeyboard => stored_module == "Mouse & keyboard",
             Self::VisualEffects => stored_module == "Visual effects",
+            Self::RegionFormats => stored_module == "Region formats",
         }
     }
 }
@@ -90,6 +92,7 @@ impl WinTuneApp {
             tr.t("history.module.environment"),
             tr.t("history.module.mouse_keyboard"),
             tr.t("history.module.visual_effects"),
+            tr.t("history.module.region_formats"),
         ];
         let options = [
             (HistoryFilter::All, labels[0].as_str()),
@@ -101,6 +104,7 @@ impl WinTuneApp {
             (HistoryFilter::Environment, labels[6].as_str()),
             (HistoryFilter::MouseKeyboard, labels[7].as_str()),
             (HistoryFilter::VisualEffects, labels[8].as_str()),
+            (HistoryFilter::RegionFormats, labels[9].as_str()),
         ];
         kit::section(ui, &heading, |ui| {
             if self.history.is_empty() {
@@ -108,7 +112,7 @@ impl WinTuneApp {
                 return;
             }
             let before = self.history_filter;
-            // Nine chips are wider than the window at its default size.
+            // Ten chips are wider than the window at its default size.
             egui::ScrollArea::horizontal()
                 .id_salt("history_filter_chips")
                 .show(ui, |ui| {
@@ -498,6 +502,51 @@ mod tests {
         );
         assert!(
             !texts.contains(&title_of(&mk, "Mouse & keyboard")),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn the_region_formats_filter_shows_only_its_operations() {
+        let fx = TempIcons::new(&["foo"]);
+        let ctx = egui::Context::default();
+        let rf = entry("Region formats", "Apply");
+        let ve = entry("Visual effects", "Apply");
+        let mut app = history_app(&fx, &ctx, vec![rf.clone(), ve.clone()]);
+        assert!(HistoryFilter::RegionFormats.matches("Region formats"));
+        assert!(!HistoryFilter::RegionFormats.matches("Visual effects"));
+        assert!(!HistoryFilter::VisualEffects.matches("Region formats"));
+
+        let label = app.tr.t("history.module.region_formats");
+        // A window wide enough for the ten chips, the last of which is
+        // otherwise reached by scrolling the chip row.
+        fn wide(events: Vec<egui::Event>) -> RawInput {
+            RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(2000.0, 4000.0),
+                )),
+                events,
+                ..Default::default()
+            }
+        }
+        frame(&mut app, &ctx, wide(vec![]));
+        let out = frame(&mut app, &ctx, wide(vec![]));
+        let at = text_centers(&out, &label)
+            .into_iter()
+            .rfind(|c| c.x > 220.0)
+            .expect("region formats chip");
+        click_at_with(&mut app, &ctx, wide, at);
+        frame(&mut app, &ctx, wide(vec![]));
+        let out = frame(&mut app, &ctx, wide(vec![]));
+        assert_eq!(app.history_filter, HistoryFilter::RegionFormats);
+        let texts = drawn_texts(&out);
+        assert!(
+            texts.contains(&title_of(&rf, "Region formats")),
+            "{texts:?}"
+        );
+        assert!(
+            !texts.contains(&title_of(&ve, "Visual effects")),
             "{texts:?}"
         );
     }

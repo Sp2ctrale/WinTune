@@ -71,6 +71,9 @@ pub(super) enum ConfirmAction {
     /// Visual effects (`EffectId::key` strings) whose original must be put
     /// back; the master brings its companions.
     RestoreVisualEffects(Vec<String>),
+    /// Region formats (`RegionId::key` strings) whose original must be put
+    /// back.
+    RestoreRegionFormats(Vec<String>),
 }
 
 #[derive(Debug, Clone)]
@@ -347,6 +350,47 @@ impl WinTuneApp {
         });
     }
 
+    /// Asks before putting region formats back to what they were before
+    /// WinTune changed them. When the last scan read the locale, each saved
+    /// locale that differs from it adds a line naming both (spec 5.8).
+    pub(super) fn request_restore_region_formats(&mut self, ids: Vec<String>) {
+        if ids.is_empty() {
+            return;
+        }
+        let tr = self.tr;
+        let named = named_list(
+            tr,
+            ids.iter().map(|key| self.rf_slot_name(key)),
+            "rf.restore_many",
+        );
+        let distinct: std::collections::BTreeSet<&String> = ids.iter().collect();
+        let message_key = if distinct.len() == 1 {
+            "rf.restore_message_one"
+        } else {
+            "rf.restore_message"
+        };
+        let mut message = tr.t_args(message_key, &[&named]);
+        if let Some(now) = self.rf_scan.as_ref().and_then(|s| s.locale_name()) {
+            let user = &self.env.user_label;
+            let saved_under: std::collections::BTreeSet<&str> = distinct
+                .iter()
+                .filter_map(|key| self.rf_store.original(user, key))
+                .map(|original| original.locale.as_str())
+                .filter(|&locale| locale != now)
+                .collect();
+            for locale in saved_under {
+                message.push_str("\n\n");
+                message.push_str(&tr.t_args("rf.confirm.other_locale", &[&locale, &now]));
+            }
+        }
+        self.pending_confirm = Some(Confirm {
+            title: tr.t("rf.restore_title"),
+            message,
+            confirm_label: tr.t("confirm.restore"),
+            action: ConfirmAction::RestoreRegionFormats(ids),
+        });
+    }
+
     /// Asks before an Apply whose hides do more than remove a menu item:
     /// one line per side effect.
     pub(super) fn request_apply_menu(&mut self, warnings: &[String]) {
@@ -396,6 +440,7 @@ impl WinTuneApp {
             ConfirmAction::ApplyMouseKeyboard => self.run_mk_apply(ctx),
             ConfirmAction::RestoreMouseKeyboard(ids) => self.start_mk_restore(ctx, ids),
             ConfirmAction::RestoreVisualEffects(ids) => self.start_ve_restore(ctx, ids),
+            ConfirmAction::RestoreRegionFormats(ids) => self.start_rf_restore(ctx, ids),
         }
     }
 
@@ -1173,6 +1218,152 @@ mod tests {
             "\u{c9}paisseur du curseur de texte, Afficher des ombres sous les fen\u{ea}tres : \
              les valeurs d'avant les changements de WinTune seront r\u{e9}tablies."
         );
+    }
+
+    /// Two region formats originals: the short date saved under fr-FR, the
+    /// list separator under de-DE.
+    fn rf_app_with_originals(fx: &TempIcons, ctx: &egui::Context) -> WinTuneApp {
+        use crate::region_formats::RegionOriginal;
+        let mut app = fx.app(ctx);
+        for (key, value, locale) in [
+            ("short_date", "dd/MM/yyyy", "fr-FR"),
+            ("list_separator", ";", "de-DE"),
+        ] {
+            let original = RegionOriginal {
+                value: value.into(),
+                locale: locale.into(),
+            };
+            app.rf_store.record_first("TEST\\user", key, "x", original);
+        }
+        app
+    }
+
+    #[test]
+    fn a_restore_under_another_locale_names_both() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = rf_app_with_originals(&fx, &ctx);
+        let tr = app.tr;
+        app.request_rf_scan();
+        run_until_rf_scanned(&mut app, &ctx);
+        fx.fake_region().set_locale("en-US");
+        app.request_rf_scan();
+        run_until_rf_scanned(&mut app, &ctx);
+        let both = vec!["short_date".to_string(), "list_separator".to_string()];
+
+        app.request_restore_region_formats(both.clone());
+
+        let confirm = app.pending_confirm.clone().expect("asks first");
+        assert_eq!(confirm.action, ConfirmAction::RestoreRegionFormats(both));
+        assert_eq!(confirm.title, tr.t("rf.restore_title"));
+        assert_eq!(confirm.confirm_label, tr.t("confirm.restore"));
+        let line = |saved: &str| tr.t_args("rf.confirm.other_locale", &[&saved, &"en-US"]);
+        assert_eq!(
+            confirm.message,
+            format!(
+                "{}\n\n{}\n\n{}",
+                tr.t_args("rf.restore_message", &[&"Short date, List separator"]),
+                line("de-DE"),
+                line("fr-FR")
+            )
+        );
+        assert_eq!(
+            line("de-DE"),
+            "Saved under de-DE; your format is now en-US."
+        );
+
+        fx.fake_region().set_locale("fr-FR");
+        app.request_rf_scan();
+        run_until_rf_scanned(&mut app, &ctx);
+        app.request_restore_region_formats(vec!["short_date".into()]);
+        let message = &app.pending_confirm.as_ref().unwrap().message;
+        assert_eq!(
+            message,
+            &tr.t_args("rf.restore_message_one", &[&"Short date"]),
+            "no locale line"
+        );
+        app.request_restore_region_formats(vec!["list_separator".into()]);
+        let message = &app.pending_confirm.as_ref().unwrap().message;
+        assert!(
+            message.ends_with("Saved under de-DE; your format is now fr-FR."),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_region_restore_without_a_known_locale_adds_no_line() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = rf_app_with_originals(&fx, &ctx);
+        app.request_restore_region_formats(Vec::new());
+        assert!(app.pending_confirm.is_none());
+        // Before any scan, then with the locale unreadable.
+        app.request_restore_region_formats(vec!["list_separator".into()]);
+        let message = app.pending_confirm.as_ref().unwrap().message.clone();
+        assert!(!message.contains("de-DE"), "{message}");
+        fx.fake_region().fail_locale(true);
+        app.request_rf_scan();
+        run_until_rf_scanned(&mut app, &ctx);
+        app.request_restore_region_formats(vec!["list_separator".into()]);
+        let message = app.pending_confirm.as_ref().unwrap().message.clone();
+        assert!(!message.contains("de-DE"), "{message}");
+    }
+
+    #[test]
+    fn a_region_formats_restore_reads_singular_or_counts() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        let message = |app: &WinTuneApp| app.pending_confirm.as_ref().unwrap().message.clone();
+
+        app.request_restore_region_formats(vec!["short_date".into()]);
+        assert_eq!(
+            message(&app),
+            "Short date: the value from before WinTune changed it will be restored."
+        );
+        app.request_restore_region_formats(vec!["short_date".into(), "short_date".into()]);
+        assert!(
+            message(&app).contains("it will be restored"),
+            "one distinct id"
+        );
+        app.request_restore_region_formats(vec!["short_date".into(), "sdate".into()]);
+        assert_eq!(
+            message(&app),
+            "Short date, sdate will get back the value they had before WinTune changed them."
+        );
+        let keys = ["short_date", "long_date", "list_separator", "measurement"];
+        app.request_restore_region_formats(keys.map(String::from).to_vec());
+        assert!(message(&app).contains("4 formats"), "{}", message(&app));
+
+        app.set_language("fr");
+        app.request_restore_region_formats(vec!["short_date".into()]);
+        assert_eq!(
+            message(&app),
+            "Date courte : la valeur d'avant les changements de WinTune sera r\u{e9}tablie."
+        );
+        let accepted = app.pending_confirm.as_ref().unwrap().action.clone();
+        assert_eq!(
+            accepted,
+            ConfirmAction::RestoreRegionFormats(vec!["short_date".into()])
+        );
+    }
+
+    #[test]
+    fn an_accepted_region_restore_runs_the_job() {
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = rf_app_with_originals(&fx, &ctx);
+        fx.fake_region().put(ShortDate, "yyyy-MM-dd");
+        app.request_restore_region_formats(vec!["short_date".into()]);
+        assert!(!app.is_busy(), "restored without confirmation");
+
+        app.resolve_confirm(&ctx, true);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(fx.fake_region().value(ShortDate), "dd/MM/yyyy");
+        assert!(!app.rf_store.has_backup("TEST\\user", "short_date"));
     }
 
     #[test]

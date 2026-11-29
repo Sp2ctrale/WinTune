@@ -365,6 +365,21 @@ pub struct MenuItem<'a> {
 /// Size of the `…` button of an `overflow_menu`.
 pub const OVERFLOW_BUTTON: egui::Vec2 = egui::vec2(28.0, 28.0);
 
+/// Draws one menu entry and says whether the user clicked it. A disabled
+/// entry is greyed out, shows its hint on hover and never reports a click.
+/// Shared by `overflow_menu` and `dropdown`.
+pub(super) fn menu_item_clicked(ui: &mut Ui, item: &MenuItem<'_>) -> bool {
+    let text = RichText::new(item.label).size(text_size::BODY);
+    let button = egui::Button::new(text).frame(false);
+    let mut r = ui.add_enabled(item.enabled, button);
+    if !item.enabled {
+        if let Some(hint) = item.disabled_hint {
+            r = r.on_disabled_hover_text(hint);
+        }
+    }
+    item.enabled && r.clicked()
+}
+
 /// A small `…` button that opens a popup with one entry per item. `tooltip`
 /// is the visible hover text; `label` is the accessible name of the button
 /// (for example to say which row it belongs to). Returns the index of the
@@ -430,15 +445,7 @@ pub fn overflow_menu(
         |ui| {
             ui.set_min_width(160.0);
             for (i, item) in items.iter().enumerate() {
-                let text = egui::RichText::new(item.label).size(text_size::BODY);
-                let button = egui::Button::new(text).frame(false);
-                let mut r = ui.add_enabled(item.enabled, button);
-                if !item.enabled {
-                    if let Some(hint) = item.disabled_hint {
-                        r = r.on_disabled_hover_text(hint);
-                    }
-                }
-                if item.enabled && r.clicked() {
+                if menu_item_clicked(ui, item) {
                     picked = Some(i);
                 }
             }

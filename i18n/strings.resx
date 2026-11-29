@@ -2188,4 +2188,418 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="ve.nothing_to_apply" xml:space="preserve">
     <value>Nothing to apply</value>
   </data>
+  <data name="job.apply_region_formats" xml:space="preserve">
+    <value>Applying region formats…</value>
+  </data>
+  <data name="job.restore_region_formats" xml:space="preserve">
+    <value>Restoring region formats…</value>
+  </data>
+  <data name="job.name.apply_region_formats" xml:space="preserve">
+    <value>Applying region formats</value>
+  </data>
+  <data name="job.name.restore_region_formats" xml:space="preserve">
+    <value>Restoring region formats</value>
+  </data>
+  <data name="report.applied_region_formats" xml:space="preserve">
+    <value>{0} format(s) applied</value>
+  </data>
+  <data name="report.restored_region_formats" xml:space="preserve">
+    <value>{0} format(s) restored</value>
+  </data>
+  <data name="history.module.region_formats" xml:space="preserve">
+    <value>Region formats</value>
+  </data>
+  <data name="rf.scan_failed" xml:space="preserve">
+    <value>Could not read the region formats: {0}</value>
+  </data>
+  <data name="rf.locale_changed" xml:space="preserve">
+    <value>Your regional format changed, so the changes not applied were cleared.</value>
+  </data>
+  <data name="rf.restore_title" xml:space="preserve">
+    <value>Restore original formats?</value>
+  </data>
+  <data name="rf.restore_message" xml:space="preserve">
+    <value>{0} will get back the value they had before WinTune changed them.</value>
+  </data>
+  <data name="rf.restore_message_one" xml:space="preserve">
+    <value>{0}: the value from before WinTune changed it will be restored.</value>
+  </data>
+  <data name="rf.restore_many" xml:space="preserve">
+    <value>{0} formats</value>
+  </data>
+  <data name="rf.confirm.other_locale" xml:space="preserve">
+    <value>Saved under {0}; your format is now {1}.</value>
+  </data>
+  <data name="rf.preset.skipped" xml:space="preserve">
+    <value>{0} formats kept: Windows' default could not be used</value>
+  </data>
+  <data name="rf.preset.skipped_one" xml:space="preserve">
+    <value>1 format kept: Windows' default could not be used</value>
+  </data>
+  <data name="rf.default_unreadable" xml:space="preserve">
+    <value>Windows could not read its default for this format (error {0})</value>
+  </data>
+  <data name="rf.default_unusable" xml:space="preserve">
+    <value>Windows' default for this format uses a form WinTune does not write</value>
+  </data>
+  <data name="rf.default_shown" xml:space="preserve">
+    <value>This is already the Windows default.</value>
+  </data>
+  <data name="rf.apply_blocked_invalid" xml:space="preserve">
+    <value>Fix the values marked in red first</value>
+  </data>
+  <data name="rf.section.date" xml:space="preserve">
+    <value>Date</value>
+  </data>
+  <data name="rf.section.time" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="rf.section.numbers" xml:space="preserve">
+    <value>Numbers</value>
+  </data>
+  <data name="rf.section.currency" xml:space="preserve">
+    <value>Currency</value>
+  </data>
+  <data name="rf.title.short_date" xml:space="preserve">
+    <value>Short date</value>
+  </data>
+  <data name="rf.title.long_date" xml:space="preserve">
+    <value>Long date</value>
+  </data>
+  <data name="rf.title.first_day_of_week" xml:space="preserve">
+    <value>First day of week</value>
+  </data>
+  <data name="rf.title.first_week_of_year" xml:space="preserve">
+    <value>First week of year</value>
+  </data>
+  <data name="rf.title.long_time" xml:space="preserve">
+    <value>Long time</value>
+  </data>
+  <data name="rf.title.short_time" xml:space="preserve">
+    <value>Short time</value>
+  </data>
+  <data name="rf.title.am_symbol" xml:space="preserve">
+    <value>AM symbol</value>
+  </data>
+  <data name="rf.title.pm_symbol" xml:space="preserve">
+    <value>PM symbol</value>
+  </data>
+  <data name="rf.title.decimal_symbol" xml:space="preserve">
+    <value>Decimal symbol</value>
+  </data>
+  <data name="rf.title.grouping_symbol" xml:space="preserve">
+    <value>Digit grouping symbol</value>
+  </data>
+  <data name="rf.title.digit_grouping" xml:space="preserve">
+    <value>Digit grouping</value>
+  </data>
+  <data name="rf.title.decimal_digits" xml:space="preserve">
+    <value>Digits after decimal</value>
+  </data>
+  <data name="rf.title.leading_zero" xml:space="preserve">
+    <value>Leading zeros</value>
+  </data>
+  <data name="rf.title.negative_number_format" xml:space="preserve">
+    <value>Negative number format</value>
+  </data>
+  <data name="rf.title.list_separator" xml:space="preserve">
+    <value>List separator</value>
+  </data>
+  <data name="rf.title.measurement" xml:space="preserve">
+    <value>Measurement system</value>
+  </data>
+  <data name="rf.title.currency_symbol" xml:space="preserve">
+    <value>Currency symbol</value>
+  </data>
+  <data name="rf.title.currency_positive_format" xml:space="preserve">
+    <value>Positive currency format</value>
+  </data>
+  <data name="rf.title.currency_negative_format" xml:space="preserve">
+    <value>Negative currency format</value>
+  </data>
+  <data name="rf.title.currency_decimal_digits" xml:space="preserve">
+    <value>Currency digits after decimal</value>
+  </data>
+  <data name="rf.title.currency_decimal_symbol" xml:space="preserve">
+    <value>Currency decimal symbol</value>
+  </data>
+  <data name="rf.title.currency_grouping_symbol" xml:space="preserve">
+    <value>Currency grouping symbol</value>
+  </data>
+  <data name="rf.desc.short_date" xml:space="preserve">
+    <value>How dates are written in short form, for example in file lists.</value>
+  </data>
+  <data name="rf.desc.long_date" xml:space="preserve">
+    <value>How dates are written in full, with the names of the day and month.</value>
+  </data>
+  <data name="rf.desc.first_day_of_week" xml:space="preserve">
+    <value>The day calendars start the week with.</value>
+  </data>
+  <data name="rf.desc.first_week_of_year" xml:space="preserve">
+    <value>Which week counts as the first week of the year.</value>
+  </data>
+  <data name="rf.desc.long_time" xml:space="preserve">
+    <value>How times are written with their seconds.</value>
+  </data>
+  <data name="rf.desc.short_time" xml:space="preserve">
+    <value>How times are written without seconds, for example in the taskbar clock.</value>
+  </data>
+  <data name="rf.desc.am_symbol" xml:space="preserve">
+    <value>The marker after a morning time in a 12-hour format.</value>
+  </data>
+  <data name="rf.desc.pm_symbol" xml:space="preserve">
+    <value>The marker after an afternoon or evening time in a 12-hour format.</value>
+  </data>
+  <data name="rf.desc.decimal_symbol" xml:space="preserve">
+    <value>The character between a number's whole part and its decimals.</value>
+  </data>
+  <data name="rf.desc.grouping_symbol" xml:space="preserve">
+    <value>The character between the groups of digits of a large number.</value>
+  </data>
+  <data name="rf.desc.digit_grouping" xml:space="preserve">
+    <value>How the digits of a large number are grouped.</value>
+  </data>
+  <data name="rf.desc.decimal_digits" xml:space="preserve">
+    <value>How many digits numbers show after the decimal symbol.</value>
+  </data>
+  <data name="rf.desc.leading_zero" xml:space="preserve">
+    <value>Whether a number below 1 starts with a zero.</value>
+  </data>
+  <data name="rf.desc.negative_number_format" xml:space="preserve">
+    <value>Where the minus sign goes in a negative number.</value>
+  </data>
+  <data name="rf.desc.list_separator" xml:space="preserve">
+    <value>The character between the items of a list, for example in spreadsheet formulas.</value>
+  </data>
+  <data name="rf.desc.measurement" xml:space="preserve">
+    <value>Whether programs use metric or U.S. units.</value>
+  </data>
+  <data name="rf.desc.currency_symbol" xml:space="preserve">
+    <value>The symbol shown with amounts of money.</value>
+  </data>
+  <data name="rf.desc.currency_positive_format" xml:space="preserve">
+    <value>Where the currency symbol goes in an amount.</value>
+  </data>
+  <data name="rf.desc.currency_negative_format" xml:space="preserve">
+    <value>How a negative amount is written.</value>
+  </data>
+  <data name="rf.desc.currency_decimal_digits" xml:space="preserve">
+    <value>How many digits amounts show after the decimal symbol.</value>
+  </data>
+  <data name="rf.desc.currency_decimal_symbol" xml:space="preserve">
+    <value>The character between an amount's whole part and its decimals.</value>
+  </data>
+  <data name="rf.desc.currency_grouping_symbol" xml:space="preserve">
+    <value>The character between the groups of digits of a large amount.</value>
+  </data>
+  <data name="rf.value.day.0" xml:space="preserve">
+    <value>Monday</value>
+  </data>
+  <data name="rf.value.day.1" xml:space="preserve">
+    <value>Tuesday</value>
+  </data>
+  <data name="rf.value.day.2" xml:space="preserve">
+    <value>Wednesday</value>
+  </data>
+  <data name="rf.value.day.3" xml:space="preserve">
+    <value>Thursday</value>
+  </data>
+  <data name="rf.value.day.4" xml:space="preserve">
+    <value>Friday</value>
+  </data>
+  <data name="rf.value.day.5" xml:space="preserve">
+    <value>Saturday</value>
+  </data>
+  <data name="rf.value.day.6" xml:space="preserve">
+    <value>Sunday</value>
+  </data>
+  <data name="rf.value.week.0" xml:space="preserve">
+    <value>Week of 1 January</value>
+  </data>
+  <data name="rf.value.week.1" xml:space="preserve">
+    <value>First full week</value>
+  </data>
+  <data name="rf.value.week.2" xml:space="preserve">
+    <value>First week with four days (ISO 8601)</value>
+  </data>
+  <data name="rf.value.metric" xml:space="preserve">
+    <value>Metric</value>
+  </data>
+  <data name="rf.value.us" xml:space="preserve">
+    <value>U.S.</value>
+  </data>
+  <data name="rf.value.on" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="rf.value.off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="rf.value.empty" xml:space="preserve">
+    <value>(empty)</value>
+  </data>
+  <data name="rf.value.unknown" xml:space="preserve">
+    <value>Unknown ({0})</value>
+  </data>
+  <data name="rf.rule.too_long" xml:space="preserve">
+    <value>At most {0} characters</value>
+  </data>
+  <data name="rf.rule.nul" xml:space="preserve">
+    <value>Contains a NUL character</value>
+  </data>
+  <data name="rf.rule.control" xml:space="preserve">
+    <value>Remove the control character</value>
+  </data>
+  <data name="rf.rule.empty" xml:space="preserve">
+    <value>Cannot be empty</value>
+  </data>
+  <data name="rf.rule.digit" xml:space="preserve">
+    <value>Cannot contain a digit</value>
+  </data>
+  <data name="rf.rule.not_in_range" xml:space="preserve">
+    <value>Not a value Windows documents</value>
+  </data>
+  <data name="rf.rule.same_symbols" xml:space="preserve">
+    <value>The decimal and grouping symbols must differ</value>
+  </data>
+  <data name="rf.rule.unbalanced_quote" xml:space="preserve">
+    <value>A quoted text is not closed</value>
+  </data>
+  <data name="rf.rule.letter" xml:space="preserve">
+    <value>Put {0} in single quotes to show it as text</value>
+  </data>
+  <data name="rf.rule.no_date_part" xml:space="preserve">
+    <value>Needs a day, month or year</value>
+  </data>
+  <data name="rf.rule.no_hour" xml:space="preserve">
+    <value>Needs an hour (h or H)</value>
+  </data>
+  <data name="rf.rule.semicolon" xml:space="preserve">
+    <value>Only one pattern: remove the ;</value>
+  </data>
+  <data name="rf.problem.invalid" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="rf.problem.unknown" xml:space="preserve">
+    <value>{0} is a format this version of WinTune does not know.</value>
+  </data>
+  <data name="rf.problem.unreadable" xml:space="preserve">
+    <value>{0}: Windows could not read this format (error {1}).</value>
+  </data>
+  <data name="rf.problem.locale_unknown" xml:space="preserve">
+    <value>WinTune could not read your regional format (error {0}), so it changes nothing.</value>
+  </data>
+  <data name="rf.problem.locale_changed" xml:space="preserve">
+    <value>Your regional format changed from {0} to {1} since WinTune read it, so nothing was applied.</value>
+  </data>
+  <data name="rf.problem.wrong_account" xml:space="preserve">
+    <value>WinTune runs as {0}, but {1} is signed in. Region formats would be saved for the wrong account.</value>
+  </data>
+  <data name="rf.problem.account_unknown" xml:space="preserve">
+    <value>WinTune cannot tell which account is signed in ({0}), so it does not change region formats.</value>
+  </data>
+  <data name="rf.problem.not_saved" xml:space="preserve">
+    <value>Nothing applied: the originals or the .reg backup could not be saved ({0}).</value>
+  </data>
+  <data name="rf.problem.no_original" xml:space="preserve">
+    <value>{0}: no original value is saved.</value>
+  </data>
+  <data name="rf.failure.set" xml:space="preserve">
+    <value>{0}: Windows refused the change (error {1}).</value>
+  </data>
+  <data name="rf.failure.mismatch" xml:space="preserve">
+    <value>{0}: Windows kept {1} instead of {2}.</value>
+  </data>
+  <data name="rf.failure.unverified" xml:space="preserve">
+    <value>{0}: WinTune could not read the format back (error {1}).</value>
+  </data>
+  <data name="rf.failure.store" xml:space="preserve">
+    <value>The change was made, but the saved originals could not be updated: {0}</value>
+  </data>
+  <data name="nav.region_formats" xml:space="preserve">
+    <value>Region formats</value>
+  </data>
+  <data name="rf.subtitle" xml:space="preserve">
+    <value>Dates, times, numbers and currency, each with an undo.</value>
+  </data>
+  <data name="rf.header_note" xml:space="preserve">
+    <value>Changes apply when you press Apply. Programs that are already open may show them only after a restart.</value>
+  </data>
+  <data name="rf.preset.iso" xml:space="preserve">
+    <value>ISO 8601</value>
+  </data>
+  <data name="rf.preset.iso_hover" xml:space="preserve">
+    <value>ISO weeks need the Gregorian calendar</value>
+  </data>
+  <data name="rf.preset.defaults" xml:space="preserve">
+    <value>Format defaults</value>
+  </data>
+  <data name="rf.locale_card" xml:space="preserve">
+    <value>Regional format: {0} ({1})</value>
+  </data>
+  <data name="rf.locale_card_name_only" xml:space="preserve">
+    <value>Regional format: {0}</value>
+  </data>
+  <data name="rf.locale_unknown" xml:space="preserve">
+    <value>Regional format: unknown</value>
+  </data>
+  <data name="rf.open_settings" xml:space="preserve">
+    <value>Open Windows region settings</value>
+  </data>
+  <data name="rf.open_settings_failed" xml:space="preserve">
+    <value>Windows could not open Settings</value>
+  </data>
+  <data name="rf.custom" xml:space="preserve">
+    <value>Custom…</value>
+  </data>
+  <data name="rf.current" xml:space="preserve">
+    <value>Current: {0}</value>
+  </data>
+  <data name="rf.default_entry" xml:space="preserve">
+    <value>Windows default: {0}</value>
+  </data>
+  <data name="rf.windows_default" xml:space="preserve">
+    <value>Windows default ({0})</value>
+  </data>
+  <data name="rf.windows_default_empty" xml:space="preserve">
+    <value>Windows default (empty)</value>
+  </data>
+  <data name="rf.windows_default_unread" xml:space="preserve">
+    <value>Windows default</value>
+  </data>
+  <data name="rf.preview_error" xml:space="preserve">
+    <value>Windows can't show this format</value>
+  </data>
+  <data name="rf.saved_under" xml:space="preserve">
+    <value>(saved under {0})</value>
+  </data>
+  <data name="rf.pill.not_applied" xml:space="preserve">
+    <value>Not applied</value>
+  </data>
+  <data name="rf.search" xml:space="preserve">
+    <value>Search formats</value>
+  </data>
+  <data name="rf.scanning" xml:space="preserve">
+    <value>Reading your formats…</value>
+  </data>
+  <data name="rf.no_match" xml:space="preserve">
+    <value>No format matches your search.</value>
+  </data>
+  <data name="rf.pending" xml:space="preserve">
+    <value>{0} changes not applied</value>
+  </data>
+  <data name="rf.up_to_date" xml:space="preserve">
+    <value>All changes applied</value>
+  </data>
+  <data name="rf.nothing_to_apply" xml:space="preserve">
+    <value>Nothing to apply</value>
+  </data>
+  <data name="rf.original_desc" xml:space="preserve">
+    <value>Original: {0}, saved on {1}</value>
+  </data>
+  <data name="home.region_formats_status" xml:space="preserve">
+    <value>{0} formats changed by WinTune</value>
+  </data>
+  <data name="home.region_formats_status_one" xml:space="preserve">
+    <value>{0} format changed by WinTune</value>
+  </data>
 </root>

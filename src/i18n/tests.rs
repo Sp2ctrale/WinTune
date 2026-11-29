@@ -823,6 +823,213 @@ fn every_visual_effects_message_translates_in_every_shipped_language() {
 }
 
 #[test]
+fn every_region_formats_message_translates_in_every_shipped_language() {
+    use super::messages::{
+        history_module, rf_description, rf_failure, rf_issue, rf_problem, rf_rule, rf_section,
+        rf_title, rf_value,
+    };
+    use crate::region_formats::RegionId::*;
+    use crate::region_formats::{RegionId, RfFailure, RfIssue, RfProblem, RfRule, RfSection};
+
+    for (code, _) in Tr::languages() {
+        let tr = Tr::new(code);
+        let titles: Vec<String> = RegionId::ALL.map(|id| rf_title(tr, id)).into();
+        let unique: BTreeSet<&String> = titles.iter().collect();
+        assert_eq!(unique.len(), 22, "{code}: {titles:?}");
+        let descriptions: Vec<String> = RegionId::ALL.map(|id| rf_description(tr, id)).into();
+        let unique: BTreeSet<&String> = descriptions.iter().collect();
+        assert_eq!(unique.len(), 22, "{code}: {descriptions:?}");
+        let sections: Vec<String> = RfSection::ALL.map(|s| rf_section(tr, s)).into();
+        let unique: BTreeSet<&String> = sections.iter().collect();
+        assert_eq!(unique.len(), 4, "{code}: {sections:?}");
+        let mut texts = titles.clone();
+        texts.extend(descriptions);
+        texts.extend(sections);
+
+        // Each rule, with the argument it must show.
+        let rules: [(RfRule, Option<&str>); 12] = [
+            (RfRule::TooLong { max: 79 }, Some("79")),
+            (RfRule::Nul, None),
+            (RfRule::Control, None),
+            (RfRule::Empty, None),
+            (RfRule::Digit, None),
+            (RfRule::NotInRange, None),
+            (RfRule::SameSymbols, None),
+            (RfRule::UnbalancedQuote, None),
+            (RfRule::Letter('T'), Some("T")),
+            (RfRule::NoDatePart, None),
+            (RfRule::NoHour, None),
+            (RfRule::Semicolon, None),
+        ];
+        let rule_texts: Vec<String> = rules.iter().map(|&(r, _)| rf_rule(tr, r)).collect();
+        let unique: BTreeSet<&String> = rule_texts.iter().collect();
+        assert_eq!(unique.len(), 12, "{code}: {rule_texts:?}");
+        for ((_, arg), text) in rules.iter().zip(&rule_texts) {
+            if let Some(arg) = arg {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+        }
+        texts.extend(rule_texts);
+
+        let short = rf_title(tr, ShortDate);
+        let rule = rf_rule(tr, RfRule::Empty);
+        let problems: [(RfProblem, Vec<&str>); 11] = [
+            (
+                RfProblem::Invalid {
+                    id: ShortDate,
+                    rule: RfRule::Empty,
+                },
+                vec![&short, &rule],
+            ),
+            (RfProblem::UnknownSetting("X".into()), vec!["X"]),
+            (
+                RfProblem::Unreadable {
+                    id: ShortDate,
+                    code: 5,
+                },
+                vec![&short, "5"],
+            ),
+            (RfProblem::LocaleUnknown(5), vec!["5"]),
+            (
+                RfProblem::LocaleChanged {
+                    scanned: "fr-FR".into(),
+                    now: "en-US".into(),
+                },
+                vec!["fr-FR", "en-US"],
+            ),
+            (
+                RfProblem::WrongAccount {
+                    process: "X".into(),
+                    session: "Y".into(),
+                },
+                vec!["X", "Y"],
+            ),
+            (RfProblem::AccountUnknown("X".into()), vec!["X"]),
+            (RfProblem::NotSaved("X".into()), vec!["X"]),
+            (RfProblem::NoOriginal("X".into()), vec!["X"]),
+            (RfProblem::NoOriginal("short_date".into()), vec![&short]),
+            (RfProblem::UnknownSetting("short_date".into()), vec![&short]),
+        ];
+        for (problem, args) in problems {
+            let text = rf_problem(tr, &problem);
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+            assert_eq!(rf_issue(tr, &RfIssue::Problem(problem)), text);
+            texts.push(text);
+        }
+        let failures: [(RfFailure, Vec<&str>); 4] = [
+            (
+                RfFailure::SetFailed {
+                    id: ShortDate,
+                    code: 5,
+                },
+                vec![&short, "5"],
+            ),
+            (
+                RfFailure::Mismatch {
+                    id: ShortDate,
+                    wanted: "yyyy-MM-dd".into(),
+                    read: "dd/MM/yyyy".into(),
+                },
+                vec![&short, "yyyy-MM-dd", "dd/MM/yyyy"],
+            ),
+            (
+                RfFailure::Unverified {
+                    id: ShortDate,
+                    code: 5,
+                },
+                vec![&short, "5"],
+            ),
+            (RfFailure::StoreNotSaved("X".into()), vec!["X"]),
+        ];
+        for (failure, args) in failures {
+            let text = rf_failure(tr, &failure);
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+            assert_eq!(rf_issue(tr, &RfIssue::Failure(failure)), text);
+            texts.push(text);
+        }
+
+        // Every label a value can have.
+        for id in RegionId::ALL {
+            for v in id.choices() {
+                texts.push(rf_value(tr, Some(id), v));
+            }
+        }
+        texts.push(rf_value(tr, Some(AmSymbol), ""));
+        texts.push(rf_value(tr, Some(FirstDayOfWeek), "9"));
+
+        let module = history_module(tr, "Region formats");
+        assert_eq!(module, tr.t("history.module.region_formats"), "{code}");
+        assert_ne!(module, "history.module.region_formats", "{code}");
+        texts.push(module);
+
+        for text in &texts {
+            assert!(!text.is_empty() && !text.contains('{'), "{code}: {text:?}");
+            assert!(
+                !text.starts_with("rf.") && !text.starts_with("history."),
+                "{code}: looks like a bare key: {text:?}"
+            );
+        }
+    }
+
+    let en = Tr::english();
+    let value = |id: RegionId, v: &str| rf_value(en, Some(id), v);
+    assert_eq!(value(FirstDayOfWeek, "0"), "Monday");
+    assert_eq!(value(FirstDayOfWeek, "6"), "Sunday");
+    assert!(value(FirstWeekOfYear, "2").contains("ISO 8601"));
+    assert_eq!(value(FirstWeekOfYear, "0"), "Week of 1 January");
+    assert_eq!(value(Measurement, "0"), "Metric");
+    assert_eq!(value(Measurement, "1"), "U.S.");
+    assert_eq!(value(LeadingZero, "1"), "On");
+    assert_eq!(value(LeadingZero, "0"), "Off");
+    assert_eq!(value(GroupingSymbol, "\u{202F}"), "\"\u{202F}\" (U+202F)");
+    assert_eq!(value(DecimalSymbol, ","), "\",\"");
+    assert_eq!(value(AmSymbol, ""), "(empty)");
+    assert_eq!(value(NegativeNumberFormat, "1"), "-1.1");
+    assert_eq!(value(CurrencyPositiveFormat, "3"), "1.1 $");
+    assert_eq!(value(CurrencyNegativeFormat, "0"), "($1.1)");
+    assert_eq!(value(DigitGrouping, "3;0"), "3;0");
+    assert_eq!(value(DecimalDigits, "2"), "2");
+    assert_eq!(value(CurrencyDecimalDigits, "2"), "2");
+    assert_eq!(value(ShortDate, "dd/MM/yyyy"), "dd/MM/yyyy");
+    assert_eq!(value(FirstDayOfWeek, "9"), "Unknown (9)");
+    assert_eq!(value(CurrencyNegativeFormat, "16"), "Unknown (16)");
+    assert_eq!(rf_value(en, None, "x;y"), "x;y");
+    assert_eq!(
+        history_module(en, "Region formats"),
+        en.t("history.module.region_formats")
+    );
+    assert_eq!(
+        history_module(Tr::new("fr"), "Region formats"),
+        "Formats régionaux"
+    );
+    assert_eq!(
+        rf_failure(
+            en,
+            &RfFailure::Mismatch {
+                id: ListSeparator,
+                wanted: ",".into(),
+                read: ";".into(),
+            }
+        ),
+        "List separator: Windows kept \";\" instead of \",\"."
+    );
+    assert_eq!(
+        rf_problem(
+            en,
+            &RfProblem::Invalid {
+                id: ShortDate,
+                rule: RfRule::Letter('T'),
+            }
+        ),
+        "Short date: Put T in single quotes to show it as text"
+    );
+}
+
+#[test]
 fn the_visual_effects_not_written_messages_translate_in_every_shipped_language() {
     use super::messages::ve_not_written;
     use crate::visual_effects::{EffectId, VeFailure};

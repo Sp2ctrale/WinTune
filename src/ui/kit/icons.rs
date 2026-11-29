@@ -32,11 +32,12 @@ pub enum Icon {
     Environment,
     Mouse,
     Effects,
+    Region,
 }
 
 impl Icon {
     /// Every icon, for tests and galleries.
-    pub const ALL: [Icon; 24] = [
+    pub const ALL: [Icon; 25] = [
         Icon::Home,
         Icon::Associations,
         Icon::Explorer,
@@ -61,6 +62,7 @@ impl Icon {
         Icon::Environment,
         Icon::Mouse,
         Icon::Effects,
+        Icon::Region,
     ];
 }
 
@@ -91,6 +93,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Environment => '\u{E943}', // Code
         Icon::Mouse => '\u{E962}',       // Mouse
         Icon::Effects => '\u{E771}',     // Personalize
+        Icon::Region => '\u{E774}',      // Globe
     }
 }
 

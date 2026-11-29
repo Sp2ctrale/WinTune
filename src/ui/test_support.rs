@@ -5,12 +5,13 @@ use super::{AppEnv, WinTuneApp};
 use crate::associations::AssocTarget;
 use crate::models::AppConfig;
 use crate::mouse_keyboard::{AccountCheck, FakeInput};
+use crate::region_formats::FakeRegion;
 use crate::regsnap::test_support::Sandbox;
 use crate::visual_effects::FakeEffects;
 use eframe::egui::{self, FullOutput, RawInput, ViewportCommand, ViewportEvent, ViewportId};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use winreg::enums::HKEY_CURRENT_USER;
@@ -29,6 +30,17 @@ pub(super) struct TempIcons {
     input: Arc<FakeInput>,
     /// The visual effects the app reads and writes (never the real ones).
     effects: Arc<FakeEffects>,
+    /// The region formats the app reads and writes (never the real ones).
+    region: Arc<FakeRegion>,
+    /// How many times the app announced a region formats change (never
+    /// sent).
+    intl_broadcasts: Arc<AtomicUsize>,
+    /// How many times the app asked to open Windows' Region settings (never
+    /// opened).
+    settings_opens: Arc<AtomicUsize>,
+    /// What opening Windows' Region settings answers (true unless a test
+    /// changes it).
+    settings_open_result: Arc<AtomicBool>,
     /// What the account check answers (`Same` unless a test changes it).
     account: Arc<Mutex<AccountCheck>>,
 }
@@ -155,6 +167,24 @@ impl TempIcons {
             },
             effects: self.effects.clone(),
             ve_store_path: self.dir.join("visual-effects-backups.json"),
+            region: self.region.clone(),
+            rf_store_path: self.dir.join("region-formats-backups.json"),
+            notify_intl: {
+                let broadcasts = self.intl_broadcasts.clone();
+                Arc::new(move || {
+                    broadcasts.fetch_add(1, Ordering::SeqCst);
+                })
+            },
+            open_region_settings: {
+                let (opens, result) = (
+                    self.settings_opens.clone(),
+                    self.settings_open_result.clone(),
+                );
+                Arc::new(move || {
+                    opens.fetch_add(1, Ordering::SeqCst);
+                    result.load(Ordering::SeqCst)
+                })
+            },
         }
     }
 
@@ -166,6 +196,26 @@ impl TempIcons {
     /// The fake behind the app's visual effects.
     pub(super) fn fake_effects(&self) -> &FakeEffects {
         &self.effects
+    }
+
+    /// The fake behind the app's region formats.
+    pub(super) fn fake_region(&self) -> &FakeRegion {
+        &self.region
+    }
+
+    /// Region formats change announcements the app made so far.
+    pub(super) fn intl_broadcasts(&self) -> usize {
+        self.intl_broadcasts.load(Ordering::SeqCst)
+    }
+
+    /// How many times the app asked to open Windows' Region settings.
+    pub(super) fn settings_opens(&self) -> usize {
+        self.settings_opens.load(Ordering::SeqCst)
+    }
+
+    /// What opening Windows' Region settings answers from now on.
+    pub(super) fn set_settings_open_result(&self, opened: bool) {
+        self.settings_open_result.store(opened, Ordering::SeqCst);
     }
 
     /// What the account check answers from now on.
@@ -219,6 +269,10 @@ impl TempIcons {
             broadcasts: Arc::default(),
             input: Arc::new(FakeInput::new()),
             effects: Arc::new(FakeEffects::new()),
+            region: Arc::new(FakeRegion::new()),
+            intl_broadcasts: Arc::default(),
+            settings_opens: Arc::default(),
+            settings_open_result: Arc::new(AtomicBool::new(true)),
             account: Arc::new(Mutex::new(AccountCheck::Same)),
         }
     }
@@ -494,6 +548,19 @@ pub(super) fn run_until_ve_scanned(app: &mut WinTuneApp, ctx: &egui::Context) {
     assert!(
         !app.ve_scan_needed && app.ve_scan_job.is_none(),
         "the visual effects scan never finished"
+    );
+}
+
+/// Runs frames until no region formats scan is pending or running.
+pub(super) fn run_until_rf_scanned(app: &mut WinTuneApp, ctx: &egui::Context) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while (app.rf_scan_needed || app.rf_scan_job.is_some()) && Instant::now() < deadline {
+        frame(app, ctx, RawInput::default());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !app.rf_scan_needed && app.rf_scan_job.is_none(),
+        "the region formats scan never finished"
     );
 }
 

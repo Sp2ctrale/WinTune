@@ -9,9 +9,13 @@ mod store;
 pub use account::{compare_accounts, session_account_check, AccountCheck};
 pub use spi::ApiError;
 pub(crate) use spi::{last_error, spi_get, spi_get_animation, spi_set, SetCall, WRONG_SHAPE};
-pub use store::{export_values, SpiBackup, SpiBackupStore};
+pub use store::{export_values, Snapshot, SnapshotStore, SpiBackup, SpiBackupStore};
 
 use serde::{Deserialize, Serialize};
+
+/// How long a `WM_SETTINGCHANGE` broadcast waits for each window (ruling
+/// R14): shared by the environment and region formats broadcasts.
+pub(crate) const SETTINGCHANGE_TIMEOUT_MS: u32 = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {

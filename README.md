@@ -1,7 +1,7 @@
 # WinTune
 
 WinTune is a Windows 10/11 desktop app for customizing the system. Every change it
-makes can be undone. It has eight modules:
+makes can be undone. It has nine modules:
 
 - **File associations**: custom icons, the double-click action (open in your
   editor or run the script), right-click verbs, and Explorer preview metadata.
@@ -32,6 +32,11 @@ makes can be undone. It has eight modules:
   focus settings of Performance Options, applied live through the Windows API
   and read back, with two presets, a Windows default and a Restore original for
   each setting.
+- **Region formats**: your date, time, number and currency formats (short and
+  long date, 24-hour clock, decimal and list separators, currency), applied
+  live through the Windows API and read back, with live previews, two presets
+  (ISO 8601 and Format defaults), a Windows default and a Restore original for
+  each format.
 
 Built with Rust and [egui](https://github.com/emilk/egui). The interface is
 available in English and Français, and the theme follows Windows (or can be
@@ -420,6 +425,68 @@ height).
 Details and the evidence for each claim are in
 [docs/registry-reference.md](docs/registry-reference.md#visual-effects).
 
+## Region formats
+
+The **Region formats** page has four sections: **Date** (short date, long date,
+first day of the week, first week of the year), **Time** (long time, short
+time, AM and PM symbols), **Numbers** (decimal symbol, digit grouping symbol,
+digit grouping, digits after the decimal, leading zero, negative numbers, list
+separator, measurement system) and **Currency** (symbol, positive and negative
+formats, digits, decimal and grouping symbols). These are the formats of
+Settings > Time & language > Language & region > Regional format, and of the
+old "Customize format" dialog.
+
+- **Live apply.** As for Mouse & keyboard, WinTune does not write the registry.
+  It asks Windows to change each format (`SetLocaleInfoW`), reads it back,
+  reports a format as failed if Windows kept another value, and then tells
+  running programs once. Some programs show a change only after a restart.
+- **Pictures.** The dates and times are pictures such as `dd/MM/yyyy` or
+  `HH:mm`. Each dropdown lists your current picture, Windows' default and a
+  short list of common ones (ISO 8601 first), each shown as Windows renders it
+  on 9 March 2026 at 14:05:09, for example "09/03/2026 (dd/MM/yyyy)". **Custom…**
+  opens a field where you type your own; the preview under the row updates as
+  you type, and a picture Windows could misread (an unquoted letter, an
+  unbalanced quote, no day, month or year) is marked in red and blocks Apply.
+- **Symbols.** Separators and symbols are typed in a field. Outside it they are
+  shown in quotes, and a blank or invisible one with its code points, for
+  example `" " (U+202F)` for French's narrow no-break space. The decimal and
+  grouping symbols must differ.
+- **Presets.** **ISO 8601** (`yyyy-MM-dd`, `HH:mm:ss`, `HH:mm`, weeks from
+  Monday, ISO week numbers) and **Format defaults** (every format back to
+  Windows' default, where Windows' default can be written; a message says how
+  many formats it kept) only fill in pending choices; nothing is applied until
+  you press Apply.
+- **Windows default and Restore original.** The `...` menu of each row has
+  **Windows default** (it sets the pending value) and, once WinTune has changed
+  the format, **Restore original** (the value it had before). Windows has no way
+  to remove a custom format: Windows default writes the default value, so the
+  format stays "set", equal to the default.
+- **Your regional format.** A card shows your regional format (for example
+  "French (France) (fr-FR)") and an **Open Windows region settings** button;
+  WinTune does not change the regional format itself. Each saved original
+  remembers the regional format it was saved under. If you change the regional
+  format in Settings, WinTune clears the changes you had not applied the next
+  time it reads your formats (at start, when you open the page and after each
+  job WinTune runs, such as an Apply or a Restore), and Apply refuses pending
+  changes made under another regional format. It keeps every saved original, and its History row and its confirm
+  dialog say "saved under fr-FR".
+- **Safety.** If WinTune runs as another account than the one signed in, the
+  sections are replaced by a banner ("WinTune runs as ..., but ... is signed
+  in") and nothing changes, because the formats would be saved for the wrong
+  account.
+- **Undo.** In **History**, **Saved originals** has a **Region formats** group,
+  with a row per format. Every apply and restore is logged under "Region
+  formats". The Home tile reads "{n} formats changed by WinTune".
+- **The `.reg` file.** Each apply also writes a `.reg` file of the values in
+  `HKCU\Control Panel\International` to `reg-backups`. It is a last resort and
+  WinTune never imports it. Do not double-click it: importing it writes the
+  registry behind Windows' back (running programs are not told), and it also
+  writes back the regional format itself, so a file saved under another
+  regional format switches you back to it. Use **Restore original** instead.
+
+Details and the evidence for each claim are in
+[docs/registry-reference.md](docs/registry-reference.md#region-formats).
+
 ## Safety and undo
 
 Before anything is written:
@@ -466,7 +533,7 @@ leave that key alone.
 
 The **History** page lists every operation and, under **Saved originals**,
 every snapshot WinTune holds. You can restore one item, or a whole group
-(File associations, Explorer & Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects). Each restore asks
+(File associations, Explorer & Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats). Each restore asks
 first. Restoring a renamed environment variable brings back both names
 together. Restoring an extension puts it back to its exact pre-WinTune state. It
 also removes every ProgID that WinTune created, including ones you renamed
@@ -487,6 +554,7 @@ Everything lives in `%ProgramData%\Wintune`:
 | `environment-backups.json` | Original state of each environment variable WinTune changed, per user, plus the pairs of names a rename restores together |
 | `mouse-keyboard-backups.json` | The value each Mouse & keyboard setting had before WinTune changed it, per user |
 | `visual-effects-backups.json` | The value each Visual effects setting had before WinTune changed it, per user, with the companions of UI effects marked |
+| `region-formats-backups.json` | The value each Region format had before WinTune changed it, per user, with the regional format it was saved under |
 | `history.jsonl` | One line per operation (apply, rollback, restore), shown by the **History** page |
 | `reg-backups\*.reg` | `.reg` safety net written before each apply |
 | `gallery.pak` | Optional compressed icon pack, built from the icon folder |
@@ -505,8 +573,9 @@ Icons used by associations are copied to `%ProgramData%\ico`.
 | `startup` | Startup apps engine (scan of the Run keys and Startup folders, `StartupApproved` switch, apply, restore) on an injectable `StartupTarget` |
 | `environment` | Environment variables engine (`path` and `rules` are pure; `scan` reads `HKCU\Environment` and the system key; `engine` applies, restores and broadcasts) on an injectable `EnvTarget` |
 | `mouse_keyboard` | Mouse & keyboard engine (catalog, `store`, `backend` with the real `SystemParametersInfoW` calls, `engine` for scan, apply with readback and restore) on an injectable `InputApi`; it writes no registry value |
-| `sysparams` | What Mouse & keyboard and Visual effects share: `SettingValue` and `Shape`, the raw `SystemParametersInfoW` GET and SET calls, the account check, the snapshot store type and the read-only `.reg` export |
+| `sysparams` | What Mouse & keyboard, Visual effects and Region formats share: `SettingValue` and `Shape`, the raw `SystemParametersInfoW` GET and SET calls, the account check, the generic snapshot store `SnapshotStore<V>`, the `WM_SETTINGCHANGE` timeout and the read-only `.reg` export |
 | `visual_effects` | Visual effects engine (catalog with gates and ranges, `store`, `backend` with the real calls and the fake, `engine` for scan, apply with the master's companions and readback, and restore) on an injectable `EffectsApi`; it writes no registry value |
+| `region_formats` | Region formats engine (catalog with the `LCTYPE` descriptors, `validate` for the rules and the quote scan, `samples` for the number and currency samples, `store`, `backend` with the real `SetLocaleInfoW` / `GetLocaleInfoEx` calls and the fake, `engine` for scan, apply with readback and restore) on an injectable `RegionApi`; it writes no registry value |
 | `persist` | JSON stores: a missing file is empty, a corrupt or unreadable file is a `LoadError` (a code the UI translates), saves are atomic |
 | `history` | Operation log (`history.jsonl`): append one line per operation, read the most recent |
 | `models` | Config and backup data types, `ThemeMode`, plus the default rules |
@@ -515,7 +584,7 @@ Icons used by associations are copied to `%ProgramData%\ico`.
 | `detector` | VS Code, WSL and user-hive detection |
 | `clock` | Local timestamps |
 | `i18n` | Translations: `.resx` catalogs in `i18n/`, the `Tr` handle, and engine message codes turned into text |
-| `ui` | egui interface, one file per page (`home`, `associations_tab`, `tweaks_tab` for both tweak pages, `context_menu_tab`, `startup_tab`, `environment_tab`, `mouse_keyboard_tab`, `visual_effects_tab`, `gallery_tab` for Icons, `history_panel`, `settings`), `originals` (History's saved originals), `icon_grid` (the shared icon grid) and `icon_picker` (the dialog that sets a rule's icon), plus `shell` (navigation and action bars), `autosave`, `confirm`, `rule_status`, `jobs`, and `kit/`, the design kit that holds the theme and every control |
+| `ui` | egui interface, one file per page (`home`, `associations_tab`, `tweaks_tab` for both tweak pages, `context_menu_tab`, `startup_tab`, `environment_tab`, `mouse_keyboard_tab`, `visual_effects_tab`, `region_formats_tab`, `gallery_tab` for Icons, `history_panel`, `settings`), `originals` (History's saved originals), `icon_grid` (the shared icon grid) and `icon_picker` (the dialog that sets a rule's icon), plus `shell` (navigation and action bars), `autosave`, `confirm`, `rule_status`, `jobs`, and `kit/`, the design kit that holds the theme and every control |
 | `main.rs` | Window setup only |
 
 Apply, rollback and pack building run on a background thread, a progress bar
@@ -571,7 +640,7 @@ The binary is not code-signed yet, so SmartScreen may warn on first launch.
   operation history. Still to do: a diff preview before applying, and config
   import/export.
 - **Customization modules**: Explorer & Taskbar, Start & Privacy, Context
-  menu, Startup apps and Environment variables are built on the snapshot engine, and Mouse & keyboard and Visual effects on the
+  menu, Startup apps and Environment variables are built on the snapshot engine, and Mouse & keyboard, Visual effects and Region formats on the
   Windows settings API with their own snapshot stores. More can follow, built on the same
   snapshot and rollback ideas.
 - **Phase 4**: the release workflow (draft releases from tags) is done. Still to do: an installer and code signing.

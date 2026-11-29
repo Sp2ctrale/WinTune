@@ -12,10 +12,10 @@ use winreg::enums::KEY_READ;
 
 /// One original value, as first read before WinTune changed it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpiBackup {
+pub struct Snapshot<V> {
     /// When it was read (local time).
     pub timestamp: String,
-    pub value: SettingValue,
+    pub value: V,
     /// The id of the setting whose gate made this snapshot necessary, when
     /// it was taken only as that setting's companion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -25,13 +25,27 @@ pub struct SpiBackup {
 /// Original values, per user then per setting key. Same shape and rules as
 /// `backups::UserBackups` (spec 5.3); a key this version does not know still
 /// loads.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct SpiBackupStore {
-    pub users: BTreeMap<String, BTreeMap<String, SpiBackup>>,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotStore<V> {
+    pub users: BTreeMap<String, BTreeMap<String, Snapshot<V>>>,
 }
 
-impl SpiBackupStore {
-    pub fn backups_of(&self, user: &str) -> Option<&BTreeMap<String, SpiBackup>> {
+// By hand: a derive would demand `V: Default`.
+impl<V> Default for SnapshotStore<V> {
+    fn default() -> Self {
+        Self {
+            users: BTreeMap::new(),
+        }
+    }
+}
+
+/// The SPI modules' snapshot: a `SettingValue`.
+pub type SpiBackup = Snapshot<SettingValue>;
+/// The SPI modules' store.
+pub type SpiBackupStore = SnapshotStore<SettingValue>;
+
+impl<V> SnapshotStore<V> {
+    pub fn backups_of(&self, user: &str) -> Option<&BTreeMap<String, Snapshot<V>>> {
         self.users.get(user)
     }
 
@@ -39,18 +53,18 @@ impl SpiBackupStore {
         self.backups_of(user).is_some_and(|b| b.contains_key(id))
     }
 
-    pub fn original(&self, user: &str, id: &str) -> Option<&SettingValue> {
+    pub fn original(&self, user: &str, id: &str) -> Option<&V> {
         self.backups_of(user)?.get(id).map(|b| &b.value)
     }
 
     /// Records `value` unless `id` already has one: the first is the
     /// original.
-    pub fn record_first(&mut self, user: &str, id: &str, timestamp: &str, value: SettingValue) {
+    pub fn record_first(&mut self, user: &str, id: &str, timestamp: &str, value: V) {
         self.users
             .entry(user.to_string())
             .or_default()
             .entry(id.to_string())
-            .or_insert_with(|| SpiBackup {
+            .or_insert_with(|| Snapshot {
                 timestamp: timestamp.to_string(),
                 value,
                 companion_of: None,
@@ -64,14 +78,14 @@ impl SpiBackupStore {
         user: &str,
         id: &str,
         timestamp: &str,
-        value: SettingValue,
+        value: V,
         master: &str,
     ) {
         self.users
             .entry(user.to_string())
             .or_default()
             .entry(id.to_string())
-            .or_insert_with(|| SpiBackup {
+            .or_insert_with(|| Snapshot {
                 timestamp: timestamp.to_string(),
                 value,
                 companion_of: Some(master.to_string()),
@@ -103,7 +117,7 @@ impl SpiBackupStore {
     }
 
     /// The snapshots that are not companions, in key order.
-    pub fn own_backups(&self, user: &str) -> Vec<(&String, &SpiBackup)> {
+    pub fn own_backups(&self, user: &str) -> Vec<(&String, &Snapshot<V>)> {
         self.backups_of(user)
             .map(|b| b.iter().filter(|(_, v)| v.companion_of.is_none()).collect())
             .unwrap_or_default()
@@ -187,6 +201,22 @@ mod tests {
         );
         assert_eq!(serde_json::to_string(&store).unwrap(), both);
         assert_eq!(serde_json::from_str::<SpiBackupStore>(both).unwrap(), store);
+    }
+
+    #[test]
+    fn a_snapshot_store_holds_any_value_type() {
+        let mut store = SnapshotStore::<String>::default();
+        store.record_first("U", "a", "x", "v".to_string());
+        let json = r#"{"users":{"U":{"a":{"timestamp":"x","value":"v"}}}}"#;
+        assert_eq!(serde_json::to_string(&store).unwrap(), json);
+        assert_eq!(
+            serde_json::from_str::<SnapshotStore<String>>(json).unwrap(),
+            store
+        );
+        assert_eq!(store.original("U", "a"), Some(&"v".to_string()));
+
+        store.forget("U", "a");
+        assert!(store.users.is_empty());
     }
 
     #[test]

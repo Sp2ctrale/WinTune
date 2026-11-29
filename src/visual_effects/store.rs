@@ -125,6 +125,40 @@ mod tests {
     }
 
     #[test]
+    fn the_store_file_bytes_do_not_change() {
+        let f = fixture();
+        let mut store = VeBackupStore::default();
+        store.record_first("U", "caret_width", "x", Number(2));
+        store.record_companion("U", "cursor_shadow", "x", Flag(false), "ui_effects");
+        save_ve_store(&store, &store_path(&f)).unwrap();
+        let want = [
+            "{",
+            r#"  "users": {"#,
+            r#"    "U": {"#,
+            r#"      "caret_width": {"#,
+            r#"        "timestamp": "x","#,
+            r#"        "value": {"#,
+            r#"          "kind": "Number","#,
+            r#"          "data": 2"#,
+            "        }",
+            "      },",
+            r#"      "cursor_shadow": {"#,
+            r#"        "timestamp": "x","#,
+            r#"        "value": {"#,
+            r#"          "kind": "Flag","#,
+            r#"          "data": false"#,
+            "        },",
+            r#"        "companion_of": "ui_effects""#,
+            "      }",
+            "    }",
+            "  }",
+            "}",
+        ]
+        .join("\n");
+        assert_eq!(std::fs::read_to_string(store_path(&f)).unwrap(), want);
+    }
+
+    #[test]
     fn the_reg_net_exports_desktop_and_window_metrics_only() {
         let f = fixture();
         let before = control_panel(&f);

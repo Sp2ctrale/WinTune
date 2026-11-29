@@ -338,12 +338,13 @@ fn icon_ordinal(i: Icon) -> usize {
         Environment => 21,
         Mouse => 22,
         Effects => 23,
+        Region => 24,
     }
 }
 
 #[test]
 fn icon_all_lists_every_variant_once() {
-    assert_eq!(Icon::ALL.len(), 24);
+    assert_eq!(Icon::ALL.len(), 25);
     for (n, i) in Icon::ALL.iter().enumerate() {
         assert_eq!(icon_ordinal(*i), n);
     }
@@ -1476,5 +1477,229 @@ mod shell_kit {
         }
         assert!(found.iter().any(|t| t == "WinTune"), "texts: {found:?}");
         assert!(found.iter().any(|t| t == "Customize Windows"));
+    }
+}
+
+// ---- inputs ----
+
+mod inputs {
+    use super::super::inputs::cap_utf16;
+    use super::super::test_input::{click_frames, frame_input};
+    use super::super::*;
+    use crate::models::ThemeMode;
+    use egui::{CentralPanel, Context, Event, Rect};
+    use std::cell::{Cell, RefCell};
+
+    fn ctx_for(theme: ThemeMode) -> Context {
+        let ctx = Context::default();
+        install_styles(&ctx);
+        set_theme_mode(&ctx, theme);
+        ctx
+    }
+
+    fn capped(text: &str, max: usize) -> String {
+        let mut s = text.to_owned();
+        cap_utf16(&mut s, max);
+        s
+    }
+
+    #[test]
+    fn cap_utf16_cuts_at_a_character_boundary() {
+        assert_eq!(capped("abcd", 3), "abc");
+        assert_eq!(capped("abc", 3), "abc");
+        assert_eq!(capped("ab\u{1F600}", 3), "ab");
+        assert_eq!(capped("ab\u{1F600}", 4), "ab\u{1F600}");
+        assert_eq!(capped("\u{202F}", 1), "\u{202F}");
+        assert_eq!(capped("", 0), "");
+    }
+
+    fn find_text(shape: &egui::Shape, text: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                Some(t.visual_bounding_rect().center())
+            }
+            egui::Shape::Vec(v) => v.iter().find_map(|s| find_text(s, text)),
+            _ => None,
+        }
+    }
+
+    fn text_center(out: &egui::FullOutput, text: &str) -> Option<egui::Pos2> {
+        out.shapes.iter().find_map(|s| find_text(&s.shape, text))
+    }
+
+    fn has_stroke(shape: &egui::Shape, color: egui::Color32) -> bool {
+        match shape {
+            egui::Shape::Rect(r) => r.stroke.color == color && r.stroke.width > 0.0,
+            egui::Shape::Vec(v) => v.iter().any(|s| has_stroke(s, color)),
+            _ => false,
+        }
+    }
+
+    fn field_ctx_draw<'a>(
+        text: &'a RefCell<String>,
+        max: usize,
+        error: bool,
+        rect: &'a Cell<Rect>,
+        changed: &'a Cell<bool>,
+    ) -> impl FnMut(&Context) + 'a {
+        move |c: &Context| {
+            CentralPanel::default().show(c, |ui| {
+                let r = text_field(ui, &mut text.borrow_mut(), max, error, None);
+                rect.set(r.rect);
+                changed.set(changed.get() || r.changed());
+            });
+        }
+    }
+
+    #[test]
+    fn a_text_field_caps_pasted_text() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let text = RefCell::new(String::new());
+        let rect = Cell::new(Rect::NOTHING);
+        let changed = Cell::new(false);
+        let mut draw = field_ctx_draw(&text, 3, false, &rect, &changed);
+        let _ = ctx.run(frame_input(vec![]), |c| draw(c));
+        click_frames(&ctx, rect.get().center(), &mut draw);
+        let _ = ctx.run(frame_input(vec![Event::Paste("abcdef".into())]), |c| {
+            draw(c)
+        });
+        assert_eq!(*text.borrow(), "abc");
+        let _ = ctx.run(frame_input(vec![Event::Text("x".into())]), |c| draw(c));
+        assert_eq!(*text.borrow(), "abc");
+    }
+
+    #[test]
+    fn a_text_field_leaves_over_long_text_alone_without_input() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let text = RefCell::new(";;;;".to_owned());
+        let rect = Cell::new(Rect::NOTHING);
+        let changed = Cell::new(false);
+        let mut draw = field_ctx_draw(&text, 3, false, &rect, &changed);
+        for _ in 0..3 {
+            let _ = ctx.run(frame_input(vec![]), |c| draw(c));
+        }
+        assert_eq!(*text.borrow(), ";;;;");
+        assert!(!changed.get());
+    }
+
+    #[test]
+    fn a_text_field_in_error_paints_the_danger_outline() {
+        let danger = palette(egui::Theme::Light).danger;
+        for (error, expected) in [(true, true), (false, false)] {
+            let ctx = ctx_for(ThemeMode::Light);
+            let text = RefCell::new("x".to_owned());
+            let rect = Cell::new(Rect::NOTHING);
+            let changed = Cell::new(false);
+            let mut draw = field_ctx_draw(&text, 3, error, &rect, &changed);
+            let out = ctx.run(frame_input(vec![]), |c| draw(c));
+            let found = out.shapes.iter().any(|s| has_stroke(&s.shape, danger));
+            assert_eq!(found, expected, "error = {error}");
+        }
+    }
+
+    const ENTRIES: [DropdownEntry<'static>; 3] = [
+        DropdownEntry {
+            label: "A",
+            enabled: true,
+            disabled_hint: None,
+        },
+        DropdownEntry {
+            label: "B",
+            enabled: false,
+            disabled_hint: Some("no"),
+        },
+        DropdownEntry {
+            label: "C",
+            enabled: true,
+            disabled_hint: None,
+        },
+    ];
+
+    struct Drop {
+        ctx: Context,
+        selected: Cell<usize>,
+        changed: Cell<bool>,
+        reason: Option<&'static str>,
+    }
+
+    impl Drop {
+        fn new(reason: Option<&'static str>) -> Self {
+            Drop {
+                ctx: ctx_for(ThemeMode::Light),
+                selected: Cell::new(0),
+                changed: Cell::new(false),
+                reason,
+            }
+        }
+
+        fn draw(&self, c: &Context) {
+            CentralPanel::default().show(c, |ui| {
+                let mut s = self.selected.get();
+                let r = dropdown(ui, "d", &mut s, &ENTRIES, self.reason);
+                self.changed.set(self.changed.get() || r.changed());
+                self.selected.set(s);
+            });
+        }
+
+        fn frame(&self, events: Vec<Event>) -> egui::FullOutput {
+            self.ctx.run(frame_input(events), |c| self.draw(c))
+        }
+
+        /// Click the closed control (its text is the selected label).
+        fn open(&self) {
+            let out = self.frame(vec![]);
+            let at = text_center(&out, ENTRIES[self.selected.get()].label).expect("selected text");
+            click_frames(&self.ctx, at, |c| self.draw(c));
+        }
+
+        fn click_item(&self, label: &str) {
+            let out = self.frame(vec![]);
+            let at = text_center(&out, label).expect("the entry is drawn");
+            click_frames(&self.ctx, at, |c| self.draw(c));
+            let _ = self.frame(vec![]);
+        }
+    }
+
+    #[test]
+    fn a_dropdown_picks_enabled_entries_only() {
+        let d = Drop::new(None);
+        d.open();
+        d.click_item("C");
+        assert_eq!(d.selected.get(), 2);
+        assert!(d.changed.get());
+
+        d.changed.set(false);
+        d.open();
+        d.click_item("B");
+        assert_eq!(d.selected.get(), 2);
+        assert!(!d.changed.get());
+    }
+
+    #[test]
+    fn a_disabled_dropdown_ignores_clicks_and_shows_its_reason() {
+        let d = Drop::new(Some("busy"));
+        d.open();
+        let out = d.frame(vec![]);
+        assert!(text_center(&out, "C").is_none(), "nothing opened");
+        assert_eq!(d.selected.get(), 0);
+        assert!(!d.changed.get());
+
+        // On a fresh context (a click would suppress the tooltip), rest on
+        // the control: the reason appears.
+        let d = Drop::new(Some("busy"));
+        let out = d.frame(vec![]);
+        let at = text_center(&out, "A").expect("selected text");
+        let mut out = out;
+        for i in 0..20 {
+            let mut input = frame_input(vec![Event::PointerMoved(at)]);
+            if i >= 4 {
+                input.time = Some(d.ctx.input(|i| i.time) + 0.1);
+            }
+            out = d.ctx.run(input, |c| d.draw(c));
+        }
+        assert!(
+            text_center(&out, "busy").is_some(),
+            "the disabled hover text is drawn"
+        );
     }
 }

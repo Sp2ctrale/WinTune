@@ -7,6 +7,7 @@ mod controls;
 mod feedback;
 pub mod fonts;
 pub mod icons;
+mod inputs;
 mod nav;
 mod style;
 mod surfaces;
@@ -25,6 +26,7 @@ pub use feedback::{
 };
 pub use fonts::FontReport;
 pub use icons::Icon;
+pub use inputs::{dropdown, text_field, DropdownEntry, DROPDOWN_WIDTH, FIELD_WIDTH};
 pub use nav::{nav_sidebar, page_header, Brand, NavGroup, NavItem};
 pub use style::{current_palette, install_styles, resolved, set_theme_mode};
 pub use surfaces::{

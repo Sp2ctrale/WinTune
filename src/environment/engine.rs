@@ -141,7 +141,7 @@ pub fn broadcast_environment() {
             0,
             area.as_ptr() as isize,
             SMTO_ABORTIFHUNG,
-            5000,
+            crate::sysparams::SETTINGCHANGE_TIMEOUT_MS,
             &mut result,
         );
     }

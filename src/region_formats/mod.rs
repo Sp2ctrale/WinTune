@@ -5,10 +5,14 @@
 //! values live there, but only `SetLocaleInfoW` changes these values (and
 //! tells running programs); the registry is read for the `.reg` backup only.
 
+mod backend;
 mod catalog;
 mod samples;
+mod store;
 mod validate;
 
+pub use backend::*;
 pub use catalog::*;
 pub use samples::*;
+pub use store::*;
 pub use validate::*;

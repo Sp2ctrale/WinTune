@@ -13,6 +13,10 @@ pub use store::{export_values, Snapshot, SnapshotStore, SpiBackup, SpiBackupStor
 
 use serde::{Deserialize, Serialize};
 
+/// How long a `WM_SETTINGCHANGE` broadcast waits for each window (ruling
+/// R14): shared by the environment and region formats broadcasts.
+pub(crate) const SETTINGCHANGE_TIMEOUT_MS: u32 = 5000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
     Number,

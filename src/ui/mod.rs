@@ -31,6 +31,8 @@ mod review2_tests;
 mod rule_status;
 #[cfg(test)]
 mod safety_tests;
+#[cfg(test)]
+mod screenshots;
 mod settings;
 mod shell;
 mod startup_state;
@@ -87,6 +89,36 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Size of the window at startup, in points.
+pub(crate) const WINDOW_SIZE: [f32; 2] = [1180.0, 760.0];
+/// The window is never made smaller than this, in points.
+pub(crate) const MIN_WINDOW_SIZE: [f32; 2] = [920.0, 580.0];
+
+/// The main window: borderless (the app draws its own caption strip,
+/// `kit::caption_bar`), with the WinTune icon. `main` opens it, and so does
+/// the screenshot mode, so the screenshots show what users see.
+pub fn native_options() -> eframe::NativeOptions {
+    let icon_bytes = include_bytes!("../../assets/WinTune.png");
+    let image = image::load_from_memory(icon_bytes)
+        .expect("Failed to load WinTune.png icon")
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    let icon = egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    };
+    eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(format!("WinTune v{}", APP_VERSION))
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(MIN_WINDOW_SIZE)
+            .with_decorations(false)
+            .with_icon(icon),
+        ..Default::default()
+    }
+}
 
 /// Everything the UI reads or writes outside its own memory. Production uses
 /// [`AppEnv::system`]; tests point it at the HKCU sandbox and a temp folder,
@@ -478,7 +510,20 @@ impl WinTuneApp {
                 config.code_executable = found;
             }
         }
-        let mut app = Self::with_config(&cc.egui_ctx, config, has_wsl_distribution(), env);
+        Self::boot(cc, config, config_error, has_wsl_distribution(), env)
+    }
+
+    /// The app as the window shows it at startup: styles, theme, the Windows
+    /// fonts, the window's rounded corners, every store loaded and every scan
+    /// asked for. The screenshot mode boots it from a fake environment.
+    fn boot(
+        cc: &eframe::CreationContext<'_>,
+        config: AppConfig,
+        config_error: Option<LoadError>,
+        wsl_detected: bool,
+        env: AppEnv,
+    ) -> Self {
+        let mut app = Self::with_config(&cc.egui_ctx, config, wsl_detected, env);
         shell::round_borderless_window(cc);
         let windir = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
         kit::fonts::install(&cc.egui_ctx, &std::path::Path::new(&windir).join("Fonts"));

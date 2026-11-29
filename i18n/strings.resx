@@ -2584,4 +2584,13 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="rf.nothing_to_apply" xml:space="preserve">
     <value>Nothing to apply</value>
   </data>
+  <data name="rf.original_desc" xml:space="preserve">
+    <value>Original: {0}, saved on {1}</value>
+  </data>
+  <data name="home.region_formats_status" xml:space="preserve">
+    <value>{0} formats changed by WinTune</value>
+  </data>
+  <data name="home.region_formats_status_one" xml:space="preserve">
+    <value>{0} format changed by WinTune</value>
+  </data>
 </root>

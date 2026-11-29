@@ -1062,6 +1062,326 @@ first (or use History's **Restore all** at the end).
 Record anything that differs, with the step and the Windows version, before
 merging.
 
+## Region formats
+
+The Region formats module shows and changes 22 date, time, number and currency
+formats of the signed-in user, in four sections: Date, Time, Numbers and
+Currency. They are the overrides of the current regional format that Windows
+documents as settable, the same values as Settings > Time & language >
+Language & region > Regional format and the old `intl.cpl` "Customize format"
+dialog. The module writes nothing to the registry. Every change goes through
+`SetLocaleInfoW`; the values Windows keeps under
+`HKCU\Control Panel\International` are read only, for a `.reg` safety net.
+
+Pages on Microsoft Learn are named below by their path under
+`https://learn.microsoft.com/windows/win32/`. DOCUMENTED means a Learn page
+says it, OBSERVED means it was seen on the development PC (Windows 11, build
+26300, regional format fr-FR) or in the windows-sys 0.59 sources, and FOLKLORE
+means it is commonly reported but not on Learn.
+
+### What WinTune reads
+
+| Source | Use |
+| --- | --- |
+| `GetLocaleInfoEx(NULL, LCTYPE, …)` | The live value of every format (the user's override, else the locale's value), at each scan, before each Apply (to snapshot it) and right after each `SetLocaleInfoW` (the readback). A size call first, then the read. A `NULL` locale name is the user default locale: `LOCALE_NAME_USER_DEFAULT` is `NULL` in the C header and is not defined in windows-sys 0.59 (OBSERVED) |
+| `GetLocaleInfoEx(NULL, LCTYPE \| LOCALE_NOUSEROVERRIDE, …)` | The locale's own value, without the user's override, for the "Windows default" menu item and the "Format defaults" preset only. `LOCALE_NOUSEROVERRIDE` is 0x80000000. Learn "strongly discourages" it because the data varies by machine and Windows version (DOCUMENTED, `intl/locale-nouseroverride`), which is why WinTune never stores it: it is read again at each scan |
+| `GetLocaleInfoEx(NULL, LOCALE_SLOCALIZEDDISPLAYNAME, …)` (0x0002) | The display name on the Regional format card ("French (France)"), in Windows' UI language |
+| `GetUserDefaultLocaleName` | The regional format's name (`fr-FR`), into 85 units including the NUL (`LOCALE_NAME_MAX_LENGTH`, defined locally because windows-sys has it only in a feature WinTune does not enable). Stored with each snapshot |
+| `GetDateFormatEx` and `GetTimeFormatEx` | The preview under each picture row: the picture formatted on Monday 9 March 2026, 14:05:09, flags 0. Read-only calls, the only Windows calls on the UI thread, cached per picture until the next scan |
+| `GetUserNameExW` and `WTSQuerySessionInformationW` | The account check, as in Mouse & keyboard: the account WinTune runs as, read from the process token, against the user signed in to the current session. If they differ, or the check fails, the sections are replaced by a banner and nothing is applied |
+| `HKCU\Control Panel\International` | The values directly in the key (not its subkeys `Geo`, `User Profile` and `User Profile System Backup`), read only, for the `.reg` net below |
+
+### What WinTune writes
+
+Nothing directly. WinTune never writes `HKCU\Control Panel\International`, or
+any other registry key, for this module. It never deletes a value either.
+
+Each change is one `SetLocaleInfoW(LOCALE_USER_DEFAULT, LCTYPE, text)` call
+from the table below, made only on Apply or Restore, on the job worker thread.
+Numbers are passed as their decimal text (`"1"`). Every call is followed at
+once by a `GetLocaleInfoEx` readback. A refused call, a failed readback, or a
+readback that differs from the value written is reported for that format, and
+the next one is still written. The write order is the table order.
+
+After the writes, if at least one `SetLocaleInfoW` succeeded, WinTune
+broadcasts `WM_SETTINGCHANGE` once, with `wParam` 0 and `lParam` pointing to
+`"intl"`, through `SendMessageTimeoutW(HWND_BROADCAST, …, SMTO_ABORTIFHUNG,
+5000 ms)`. The timeout is the same as the Environment variables broadcast
+(one shared constant), and a timeout is not an error. Learn says the caller of
+`SetLocaleInfoW` must send this broadcast (DOCUMENTED).
+
+An Apply runs in this order, as in Visual effects, and any refusal before step 6
+writes nothing:
+
+1. The account check (above).
+2. Every value is checked against the rules under "The settings".
+3. Every format the Apply touches is read. When one side of a decimal / grouping
+   pair is touched and the other is not, the other side is read too, and both
+   pair rules are checked on the resulting values. The regional format's name
+   is read for the snapshots. A failed read refuses the Apply.
+4. Each touched format gets a snapshot on first touch (value and regional
+   format name). An existing snapshot is kept as it is.
+5. `region-formats-backups.json` is saved, then the `.reg` is written.
+6. The writes, each with its readback.
+7. A snapshot whose readback equals its original is dropped, and the store is
+   saved again.
+8. The one broadcast.
+
+### The settings
+
+Limits count UTF-16 units without the terminating NUL (Learn's figure minus
+one). The registry column is the value name OBSERVED under
+`HKCU\Control Panel\International`, for this reference and the `.reg` only;
+WinTune never writes it. That the value names map one to one to the `LCTYPE`s
+is FOLKLORE. The Learn column gives each page under `intl/`.
+
+| Id | Section | LCTYPE | Hex | Page control | Range or limit | Registry | Learn page |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `short_date` | Date | `LOCALE_SSHORTDATE` | 0x001F | picture dropdown | 79 | `sShortDate` | `locale-sshortdate` |
+| `long_date` | Date | `LOCALE_SLONGDATE` | 0x0020 | picture dropdown | 79 | `sLongDate` | `locale-slongdate` |
+| `first_day_of_week` | Date | `LOCALE_IFIRSTDAYOFWEEK` | 0x100C | dropdown | 0..6, 0 = Monday | `iFirstDayOfWeek` | `locale-ifirstdayofweek` |
+| `first_week_of_year` | Date | `LOCALE_IFIRSTWEEKOFYEAR` | 0x100D | dropdown | 0..2 | `iFirstWeekOfYear` | `locale-ifirstweekofyear` |
+| `long_time` | Time | `LOCALE_STIMEFORMAT` | 0x1003 | picture dropdown | 79 | `sTimeFormat` | `locale-stime-constants` |
+| `short_time` | Time | `LOCALE_SSHORTTIME` | 0x0079 | picture dropdown | 79 (FOLKLORE, see the Conflict below) | `sShortTime` | `locale-sshorttime` (no limit stated) |
+| `am_symbol` | Time | `LOCALE_S1159` | 0x0028 | text field | 14, may be empty | `s1159` | `locale-s1159` |
+| `pm_symbol` | Time | `LOCALE_S2359` | 0x0029 | text field | 14, may be empty | `s2359` | `locale-s2359` |
+| `decimal_symbol` | Numbers | `LOCALE_SDECIMAL` | 0x000E | text field | 3, not empty | `sDecimal` | `locale-sdecimal` |
+| `grouping_symbol` | Numbers | `LOCALE_STHOUSAND` | 0x000F | text field | 3, may be empty | `sThousand` | `locale-sthousand` |
+| `digit_grouping` | Numbers | `LOCALE_SGROUPING` | 0x0010 | dropdown | `3;0`, `3;2;0`, `3`, `3;2` | `sGrouping` | `locale-sgrouping` |
+| `decimal_digits` | Numbers | `LOCALE_IDIGITS` | 0x0011 | dropdown | 0..9 | `iDigits` | `locale-idigits` |
+| `leading_zero` | Numbers | `LOCALE_ILZERO` | 0x0012 | toggle | 0 / 1 | `iLZero` | `locale-ilzero` |
+| `negative_number_format` | Numbers | `LOCALE_INEGNUMBER` | 0x1010 | dropdown | 0..4 | `iNegNumber` | `locale-ineg-constants` |
+| `list_separator` | Numbers | `LOCALE_SLIST` | 0x000C | text field | 3, not empty | `sList` | `locale-slist` |
+| `measurement` | Numbers | `LOCALE_IMEASURE` | 0x000D | Metric / U.S. | 0 / 1 | `iMeasure` | `locale-imeasure` |
+| `currency_symbol` | Currency | `LOCALE_SCURRENCY` | 0x0014 | text field | 12, not empty | `sCurrency` | `locale-scurrency` |
+| `currency_positive_format` | Currency | `LOCALE_ICURRENCY` | 0x001B | dropdown | 0..3 | `iCurrency` | `locale-icurrency` |
+| `currency_negative_format` | Currency | `LOCALE_INEGCURR` | 0x001C | dropdown | 0..15 | `iNegCurr` | `locale-ineg-constants` |
+| `currency_decimal_digits` | Currency | `LOCALE_ICURRDIGITS` | 0x0019 | dropdown | 0..9 | `iCurrDigits` | `locale-icurrdigits` |
+| `currency_decimal_symbol` | Currency | `LOCALE_SMONDECIMALSEP` | 0x0016 | text field | 3, not empty | `sMonDecimalSep` | `locale-smon-constants` |
+| `currency_grouping_symbol` | Currency | `LOCALE_SMONTHOUSANDSEP` | 0x0017 | text field | 3, may be empty | `sMonThousandSep` | `locale-smon-constants` |
+
+The hex values are the windows-sys 0.59 constants (OBSERVED; a catalog test pins
+each against its constant). Every `LCTYPE` above is in Learn's list "Constants
+Used by Both SetLocaleInfo and GetLocaleInfo" (DOCUMENTED,
+`intl/locale-information-constants`). Values are Windows' own text, compared
+exactly: fr-FR uses U+202F (narrow no-break space) as its grouping symbol, so
+any character that is not a control character is allowed in a symbol.
+
+**Conflict:** WinTune limits all four pictures to 79 units. Learn documents 80
+including the NUL for `LOCALE_SSHORTDATE`, `LOCALE_SLONGDATE` and
+`LOCALE_STIMEFORMAT`, but its `LOCALE_SSHORTTIME` page states no limit. The 79
+for `short_time` is FOLKLORE, on the reasoning that the short time is derived
+from the long time. It stays until checklist item 12 has been run.
+
+Rules WinTune checks before any write (a failure refuses the whole Apply and is
+shown under the row):
+
+- **Every value:** at most its limit, no control character, no NUL.
+- **Numbers from a list:** the plain decimal text of a value in the range (no
+  sign, space or leading zero: `"07"` and `" 1"` are refused), as Windows stores
+  it (OBSERVED). `digit_grouping` must be one of its four values.
+- **Separators:** `decimal_symbol`, `grouping_symbol`, `currency_decimal_symbol`,
+  `currency_grouping_symbol` and `list_separator` hold no digit. The decimal and
+  grouping symbols may not be equal, for numbers and for currency, checked on
+  the values after the Apply (pending, else live).
+- **Date pictures:** not empty, quotes balanced, unquoted letters only `d`, `M`,
+  `y` and `g`, and at least one `d`, `M` or `y`.
+- **Time pictures:** not empty, quotes balanced, unquoted letters only `h`, `H`,
+  `m`, `s` and `t`, and at least one `h` or `H`. A new `short_time` may not hold
+  `;`: a live list of patterns is shown by its first pattern and kept unless
+  changed.
+- **Quotes:** `''` is a literal quote inside or outside quoted text; a single
+  `'` opens or closes quoted text, and quoted text is not checked against the
+  letter sets. This accepts Learn's examples `'abc''bar'` and
+  `dddd, dd' de 'MMMM' de 'yyyy`.
+
+**Restore original** writes the stored value exactly, with no check beyond "no
+NUL" (a `short_time` list is written back as it was).
+
+### What follows a write
+
+Writing one value makes Windows set others from it (DOCUMENTED,
+`intl/locale-information-constants`):
+
+| Written | Windows also sets |
+| --- | --- |
+| `LOCALE_SSHORTDATE` | `LOCALE_SDATE`, `LOCALE_IDATE`, `LOCALE_ICENTURY`, `LOCALE_IDAYLZERO`, `LOCALE_IMONLZERO` |
+| `LOCALE_SLONGDATE` | `LOCALE_ILDATE` |
+| `LOCALE_STIMEFORMAT` | `LOCALE_STIME`, `LOCALE_ITIME`, `LOCALE_ITLZERO`, `LOCALE_ITIMEMARKPOSN` |
+| `LOCALE_ICURRENCY` | `LOCALE_IPOSSEPBYSPACE`, `LOCALE_IPOSSYMPRECEDES` |
+| `LOCALE_INEGCURR` | `LOCALE_SPOSITIVESIGN`, `LOCALE_INEGSEPBYSPACE`, `LOCALE_INEGSYMPRECEDES`, `LOCALE_INEGSIGNPOSN`, `LOCALE_IPOSSIGNPOSN` |
+
+So restoring the written value restores what it set, and WinTune never writes a
+derived value itself. `LOCALE_STIMEFORMAT` does not set `LOCALE_SSHORTTIME`,
+and `LOCALE_SSHORTTIME` is what Settings writes as "Short time" (FOLKLORE).
+
+### Windows default and the presets
+
+"Windows default" is the locale's own value, read at each scan with
+`LOCALE_NOUSEROVERRIDE`. Choosing it only sets a pending value, written like any
+other. No documented API removes an override (none found on Learn): writing the
+default leaves an override that is equal to the default, not "no override".
+The `intl.cpl` "Reset" button is said to delete the registry values
+(FOLKLORE); WinTune never does that. The item is disabled when the shown value
+already equals the default, when the default could not be read, or when the
+default breaks the rules above (for example a `short_time` default that is a
+`;` list).
+
+The two header presets only fill pending choices; nothing is written until
+Apply:
+
+- **ISO 8601:** `short_date` `yyyy-MM-dd`, `long_time` `HH:mm:ss`, `short_time`
+  `HH:mm`, `first_day_of_week` 0 (Monday) and `first_week_of_year` 2. Learn's
+  ISO week rule also needs the Gregorian calendar (DOCUMENTED,
+  `intl/locale-ifirstweekofyear`), which WinTune does not change or check.
+- **Format defaults:** every row to its Windows default, skipping a row whose
+  default could not be read or breaks the rules, with a toast saying how many
+  were kept.
+
+### Regional format changes
+
+Each snapshot records the regional format's name (`fr-FR`) at snapshot time,
+because locale data can change between Windows versions and machines and should
+not be stored for exchange (DOCUMENTED, `intl/using-persistent-locale-data`).
+What Settings does to the overrides when the user picks another regional format
+is not on Learn; it is said to reset them to the new format's values
+(FOLKLORE).
+
+- A scan that reads another regional format name than the last one drops every
+  pending choice and closes every "Custom…" field, with a toast when that
+  dropped something. Snapshots are never touched.
+- A snapshot saved under another regional format is still restored. Its History
+  row and its "Restore original" item add "(saved under fr-FR)", and the
+  restore's confirm dialog names both formats.
+
+### The `.reg` net
+
+Each Apply first writes `reg-backups\<stamp>-region-formats.reg`: the values
+directly in `HKCU\Control Panel\International` (including `Locale` and
+`LocaleName`), as single values, with no subkey and never a key or value
+delete. It is a last-resort net, and **WinTune never imports it**. Importing it
+by hand writes the registry without `SetLocaleInfoW`, so running programs are
+not told and the derived values above are not updated together. It also writes
+`Locale` and `LocaleName` back: importing a `.reg` taken under another regional
+format reverts the regional format itself, not only the overrides. Use
+**Restore original** in History instead. A restore writes no `.reg`.
+
+Before the first change to a format, its value, read through `GetLocaleInfoEx`,
+is saved in `region-formats-backups.json` (in `%ProgramData%\Wintune`, per user
+then format id, as `{ timestamp, value: { value, locale } }`, where `locale` is
+the regional format's name). If saving it or the `.reg` fails, nothing is
+applied. **Restore original** writes that value through `SetLocaleInfoW`, reads
+it back, and drops the snapshot only if they match. When an Apply brings a
+format back to its original, its snapshot is dropped. A format id this version
+does not know is listed in History by its raw id, and its restore is reported
+as an unknown setting.
+
+### Evidence
+
+| Claim | Status | Source |
+| --- | --- | --- |
+| `SetLocaleInfoW` "sets an item of information in the user override portion of the current locale", does not set the system defaults, and ignores `Locale` in the Unicode version | DOCUMENTED | Microsoft Learn, *SetLocaleInfoW function* (https://learn.microsoft.com/windows/win32/api/winnls/nf-winnls-setlocaleinfow) |
+| It should be called only by a regional settings utility and only when the user asked for the change; the caller must broadcast `WM_SETTINGCHANGE` | DOCUMENTED | Same page |
+| One `LCTYPE` per call; numbers are passed as text | DOCUMENTED | *Retrieving and Setting Locale Information* (https://learn.microsoft.com/windows/win32/intl/retrieving-and-setting-locale-information) |
+| `SetLocaleInfoW` does not broadcast by itself | FOLKLORE | Not stated on Learn. WinTune broadcasts once per job either way |
+| The user written is the calling token's user | FOLKLORE | Learn says only "associated with a particular user". The account check guards against a WinTune running as another administrator |
+| `SetLocaleInfoW` does not check what a picture means: a bad picture may be stored and shown wrongly | FOLKLORE | Not on Learn. This is why WinTune checks every value first |
+| `GetLocaleInfoEx` with `cchData` 0 returns the size including the NUL, and 0 means failure; an empty value has size 1 | DOCUMENTED | *GetLocaleInfoEx function* (https://learn.microsoft.com/windows/win32/api/winnls/nf-winnls-getlocaleinfoex). `s1159`, `s2359` and the positive sign were empty on the development PC (OBSERVED) |
+| `LOCALE_NOUSEROVERRIDE` returns the locale database value; its use is strongly discouraged | DOCUMENTED | *LOCALE_NOUSEROVERRIDE* (https://learn.microsoft.com/windows/win32/intl/locale-nouseroverride) |
+| `GetUserDefaultLocaleName` needs 85 units including the NUL | DOCUMENTED | *GetUserDefaultLocaleName function* (https://learn.microsoft.com/windows/win32/api/winnls/nf-winnls-getuserdefaultlocalename) and *Locale Name Constants* (https://learn.microsoft.com/windows/win32/intl/locale-name-constants) |
+| `LOCALE_SLOCALIZEDDISPLAYNAME` is the full localized name in the UI language | DOCUMENTED | *LOCALE_SLOCALIZED\* Constants* (https://learn.microsoft.com/windows/win32/intl/locale-slocalized-constants) |
+| Every `LCTYPE` of the table can be set, and the derived values follow | DOCUMENTED | *Locale Information Constants* (https://learn.microsoft.com/windows/win32/intl/locale-information-constants) |
+| No API removes an override | DOCUMENTED | By absence: no reset or delete call on the pages above |
+| `intl.cpl`'s "Reset" deletes the registry values | FOLKLORE | Commonly reported |
+| Date pictures `d` to `dddd`, `M` to `MMMM`, `y` to `yyyyy`, `g`, `gg`; quoting with `'`, `''` for a quote | DOCUMENTED | *Day, Month, Year, and Era Format Pictures* (https://learn.microsoft.com/windows/win32/intl/day--month--year--and-era-format-pictures) |
+| Time pictures `h`, `hh`, `H`, `HH`, `m`, `mm`, `s`, `ss`, `t`, `tt` | DOCUMENTED | *Hour, Minute, and Second Format Pictures* (https://learn.microsoft.com/windows/win32/intl/hour--minute--and-second-format-pictures) |
+| `LOCALE_SSHORTDATE`, `LOCALE_SLONGDATE` and `LOCALE_STIMEFORMAT` hold at most 80 characters including the NUL | DOCUMENTED | https://learn.microsoft.com/windows/win32/intl/locale-sshortdate, https://learn.microsoft.com/windows/win32/intl/locale-slongdate, https://learn.microsoft.com/windows/win32/intl/locale-stime-constants |
+| `LOCALE_SSHORTTIME` can hold a `;` list, the preferred pattern first, and states no limit | DOCUMENTED | https://learn.microsoft.com/windows/win32/intl/locale-sshorttime |
+| `short_time` is limited to 79 units | FOLKLORE | The Conflict above; checklist item 12 |
+| Learn is inconsistent on `y`: the pictures page says the last digit, the `GetDateFormatEx` remarks read it as `yy` | DOCUMENTED | Both pages; the preview shows which applies |
+| `GetDateFormatEx` and `GetTimeFormatEx` take a custom picture, and a bad picture is not an error | DOCUMENTED | *GetDateFormatEx function* (https://learn.microsoft.com/windows/win32/api/datetimeapi/nf-datetimeapi-getdateformatex) and *GetTimeFormatEx function* (https://learn.microsoft.com/windows/win32/api/datetimeapi/nf-datetimeapi-gettimeformatex) |
+| Unquoted `/` and `:` are what Windows itself stores (`dd/MM/yyyy`, `HH:mm:ss`) | OBSERVED | Development PC |
+| Unquoted `,` in a picture is copied as it is (the en-US long date form) | FOLKLORE | Checklist item 10 |
+| Unquoted letters outside the picture sets are copied by `GetDateFormat` but may be misread elsewhere | FOLKLORE | Why WinTune refuses them |
+| The `INEGNUMBER`, `ICURRENCY` and `INEGCURR` tables used for the samples | DOCUMENTED | *LOCALE_INEG\* Constants* (https://learn.microsoft.com/windows/win32/intl/locale-ineg-constants) and *LOCALE_ICURRENCY* (https://learn.microsoft.com/windows/win32/intl/locale-icurrency) |
+| `WM_SETTINGCHANGE` with `"intl"` is what the system sends after a locale change, to all top-level windows | DOCUMENTED | *WM_SETTINGCHANGE message* (https://learn.microsoft.com/windows/win32/winmsg/wm-settingchange) |
+| Explorer and the taskbar clock show a change at once; many programs, and .NET's cached `CultureInfo`, only after a restart | FOLKLORE | Why the page says some programs show a change only after a restart; checklist item 2 |
+| The preview's `tt` uses the live AM/PM symbols, so a pending symbol shows only after Apply | FOLKLORE | Checklist item 11 |
+| Swapping the decimal and grouping symbols in one Apply works (the symbols are equal for a moment) | FOLKLORE | Checklist item 4. If a write fails, it is reported and the snapshot restores it |
+| Settings resets the overrides when the user picks another regional format | FOLKLORE | Checklist item 5 |
+| Locale data should not be persisted for exchange | DOCUMENTED | *Using Persistent Locale Data* (https://learn.microsoft.com/windows/win32/intl/using-persistent-locale-data) |
+| `HKCU\Control Panel\International` holds the values as `REG_SZ` (`Locale`, `LocaleName` `fr-FR`, `sShortDate` `dd/MM/yyyy`, `sLongDate` `dddd d MMMM yyyy`, `sTimeFormat` `HH:mm:ss`, `sShortTime` `HH:mm`, `sDecimal` `,`, `sThousand` and `sMonThousandSep` a blank, likely U+202F, `sGrouping` `3;0`, `sList` `;`, `sCurrency` `€`, `iCurrency` 3, `iNegCurr` 8, `iNegNumber` 1, `iDigits` 2, `iCurrDigits` 2, `iLZero` 1, `iMeasure` 0, `iFirstDayOfWeek` 0, `iFirstWeekOfYear` 2), plus derived values and three subkeys | OBSERVED | Read only on the development PC. Learn never names this key, which is why WinTune only reads it |
+| `ms-settings:regionformatting` opens the Region page of Settings | DOCUMENTED | *Launch Windows Settings*, the ms-settings URI scheme reference, "Time and language" (https://learn.microsoft.com/windows/apps/develop/launch/launch-settings) |
+| Opening it through `ShellExecuteW` with the "open" verb works | FOLKLORE | Learn shows `LaunchUriAsync`; checklist item 9 |
+
+### Not handled here
+
+- The regional format (locale) itself: Learn documents no per-user Win32 call to
+  change it (only PowerShell `Set-Culture` and the unattend `UserLocale`). The
+  card shows it read only, with a button that opens Settings.
+- Calendar type, reading layout, native digits, digit substitution, paper size,
+  the positive and negative signs, `LOCALE_SYEARMONTH` and
+  `LOCALE_SMONGROUPING`.
+- `LOCALE_SDATE` and `LOCALE_STIME`: obsolete since Vista, "Do not use"
+  (DOCUMENTED). `LOCALE_IDATE`, `LOCALE_ILDATE` and `LOCALE_ITIME`: derived from
+  the pictures, or get only (DOCUMENTED); WinTune writes the pictures instead.
+- The system locale, the time zone, and the display and input languages.
+- A listener for changes made in Settings while WinTune is open: they show at
+  the next scan.
+
+#### Pre-merge checklist (Region formats)
+
+Not run by the developer: the engine is covered by tests with a fake
+`RegionApi` and the `.reg` by tests in a registry sandbox, and no test calls a
+real `SetLocaleInfoW` or broadcast. Nothing was changed through WinTune and then
+looked at in Settings, File Explorer or Registry Editor. The owner runs this
+before merging, on a real PC, and records each result next to its item. Note
+the starting values first (or use History's **Restore all** at the end).
+
+- [ ] 1. Change `short_date`, Apply: the readback (same process, right after
+  `SetLocaleInfoW`) shows the new value, with no mismatch reported. Result: ______
+- [ ] 2. Set `short_time` `HH:mm` and `short_date` `yyyy-MM-dd`, Apply: the
+  taskbar clock and File Explorer's Date modified column update after the
+  "intl" broadcast, without signing out. Result: ______
+- [ ] 3. Set `short_time` `H:mm`, Apply: Settings > Time & language > Language
+  & region > Regional format shows the same short time, and `long_time` is
+  unchanged. Result: ______
+- [ ] 4. With `,` and `.` as decimal and grouping symbols (or the reverse), swap
+  `decimal_symbol` and `grouping_symbol` in one Apply: record whether both writes
+  succeed or one fails. Result: ______
+- [ ] 5. Change two values, Apply; change the regional format in Settings; then
+  restore from History: the confirm dialog names both formats. Record what
+  Windows shows after the restore. Result: ______
+- [ ] 6. Change two values, Apply, sign out and in: WinTune and Settings still
+  show them. Restore them. Result: ______
+- [ ] 7. Open the `.reg` of an Apply in Notepad: it holds only the values
+  directly in `HKCU\Control Panel\International` (including `Locale` and
+  `LocaleName`), no subkey and no delete line. Result: ______
+- [ ] 8. Set `grouping_symbol` and `am_symbol` empty, Apply: both read back as
+  empty, with no failure. Restore them. Result: ______
+- [ ] 9. "Open Windows region settings" opens the Region page of Settings.
+  Result: ______
+- [ ] 10. Under fr-FR and under en-US, "Format defaults": no row is skipped and
+  no "Windows default" item is disabled; every fixed-list entry's preview reads
+  as intended (an unquoted `,` included). Result: ______
+- [ ] 11. With `long_time` `h:mm:ss tt`, change `pm_symbol`: record whether the
+  preview shows the new marker before Apply or only after it. Result: ______
+- [ ] 12. The 79-unit `short_time` limit (FOLKLORE, the Conflict above): set a
+  custom `short_time` of exactly 79 units (for example `HH:mm` followed by a
+  quoted literal of 74 units, quotes included), Apply. Pass: it reads back
+  exactly, with no failed write; record what Settings and the taskbar clock
+  show, then restore it. If Windows refuses it or cuts it, record the longest
+  value it keeps, so the limit can be fixed. Result: ______
+- [ ] 13. A narrow window: size WinTune to its minimum width (920 pixels) and,
+  on a date or time row (for example `short_date`), open "Custom…" and make a
+  pending change, so the row shows the dropdown, the text field, the `…` button
+  and the "Not applied" pill at once. Pass: all four sit on one row, none
+  overlaps another or the row's title, none is cut off, and the page has no
+  horizontal scroll bar. Do the same in French. Result: ______
+
+Record anything that differs, with the step and the Windows version, before
+merging.
+
 ## Sources
 
 - Microsoft Learn, *SystemParametersInfoW function* and *SystemParametersInfoA
@@ -1078,6 +1398,15 @@ merging.
   contrast. Which checkbox of Performance Options is which action, what the
   master does to the gated effects, the shipped defaults and the registry
   layout are not documented there.
+- Microsoft Learn, *SetLocaleInfoW function*, *GetLocaleInfoEx function*,
+  *GetUserDefaultLocaleName function*, *GetDateFormatEx function*,
+  *GetTimeFormatEx function*, *Locale Information Constants*, the format
+  pictures pages, *LOCALE_NOUSEROVERRIDE*, *Using Persistent Locale Data*,
+  *WM_SETTINGCHANGE message* and *Launch Windows Settings*: the Region formats
+  write and read calls, the `LCTYPE`s and what each one sets, the picture
+  letters and limits, the broadcast and the Settings URI. Where the overrides
+  are stored, the `short_time` limit, how to remove an override and what a
+  regional format change does to them are not documented there.
 - Microsoft Learn, *Environment Variables*, *Changing Environment Variables*,
   *Win32_Environment class*, *WM_SETTINGCHANGE message*, *Registry value types*,
   *setx* and *Command-line string limitation*: where the variables live, the

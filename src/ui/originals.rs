@@ -8,6 +8,7 @@ use crate::backups::Slot;
 use crate::context_menu::{catalog_clsid, entry_key, Place, KEY_PREFIX};
 use crate::i18n::{messages, Tr};
 use crate::mouse_keyboard::SettingId;
+use crate::region_formats::RegionId;
 use crate::tweaks::find_tweak;
 use crate::visual_effects::EffectId;
 use eframe::egui::{self, RichText};
@@ -23,6 +24,7 @@ pub(super) enum OriginalsModule {
     Environment,
     MouseKeyboard,
     VisualEffects,
+    RegionFormats,
     /// A tweak id the catalog no longer knows (e.g. removed in a later
     /// version): listed with its raw id, still restorable.
     Other,
@@ -50,6 +52,7 @@ impl OriginalsModule {
             Self::Environment => tr.t("history.module.environment"),
             Self::MouseKeyboard => tr.t("history.module.mouse_keyboard"),
             Self::VisualEffects => tr.t("history.module.visual_effects"),
+            Self::RegionFormats => tr.t("history.module.region_formats"),
             Self::Other => tr.t("originals.other"),
         }
     }
@@ -72,6 +75,7 @@ enum RestoreRequest {
     Environment(Vec<String>),
     MouseKeyboard(Vec<String>),
     VisualEffects(Vec<String>),
+    RegionFormats(Vec<String>),
 }
 
 /// A secondary button that, given a reason, is disabled and says why on
@@ -197,6 +201,30 @@ impl WinTuneApp {
                 })
                 .collect();
         }
+        if module == OriginalsModule::RegionFormats {
+            // The scan's locale: a snapshot saved under another one says so.
+            let now = self.rf_scan.as_ref().and_then(|s| s.locale_name());
+            return self
+                .rf_store
+                .own_backups(&self.env.user_label)
+                .into_iter()
+                .map(|(key, backup)| {
+                    let original = &backup.value;
+                    let value = messages::rf_value(tr, RegionId::from_key(key), &original.value);
+                    let mut description =
+                        tr.t_args("rf.original_desc", &[&value, &backup.timestamp]);
+                    if now.is_some_and(|now| now != original.locale) {
+                        description.push(' ');
+                        description.push_str(&tr.t_args("rf.saved_under", &[&original.locale]));
+                    }
+                    OriginalRow {
+                        key: key.clone(),
+                        title: self.rf_slot_name(key),
+                        description,
+                    }
+                })
+                .collect();
+        }
         let Some(backups) = self.tweak_store.backups_of(&self.env.user_label) else {
             return Vec::new();
         };
@@ -312,6 +340,7 @@ impl WinTuneApp {
         let env_reason = self.busy_or_blocked(&self.env_store_error);
         let mk_reason = self.busy_or_blocked(&self.mk_store_error);
         let ve_reason = self.busy_or_blocked(&self.ve_store_error);
+        let rf_reason = self.busy_or_blocked(&self.rf_store_error);
         let mut request = None;
         let mut shown = 0;
 
@@ -463,6 +492,28 @@ impl WinTuneApp {
                 }
             }
         }
+        match &self.rf_store_error {
+            Some(e) => {
+                let text = tr.t_args("originals.unreadable", &[&messages::load_error(tr, e)]);
+                kit::banner(ui, kit::BannerKind::Error, &text, None);
+                shown += 1;
+            }
+            None => {
+                let rows = self.originals_of(OriginalsModule::RegionFormats);
+                if !rows.is_empty() {
+                    shown += 1;
+                    let reason = rf_reason.as_deref();
+                    originals_section(
+                        ui,
+                        tr,
+                        OriginalsModule::RegionFormats,
+                        rows,
+                        reason,
+                        &mut request,
+                    );
+                }
+            }
+        }
         if shown == 0 {
             kit::card(ui, |ui| {
                 kit::empty_state(ui, kit::Icon::Restore, &tr.t("originals.empty"), None);
@@ -478,6 +529,7 @@ impl WinTuneApp {
             Some(RestoreRequest::Environment(ids)) => self.request_restore_environment(ids),
             Some(RestoreRequest::MouseKeyboard(ids)) => self.request_restore_mouse_keyboard(ids),
             Some(RestoreRequest::VisualEffects(ids)) => self.request_restore_visual_effects(ids),
+            Some(RestoreRequest::RegionFormats(ids)) => self.request_restore_region_formats(ids),
             None => {}
         }
     }
@@ -523,7 +575,12 @@ fn originals_section(
     let is_env = module == OriginalsModule::Environment;
     let is_mk = module == OriginalsModule::MouseKeyboard;
     let is_ve = module == OriginalsModule::VisualEffects;
+    let is_rf = module == OriginalsModule::RegionFormats;
     let clicked = match (all, one) {
+        (true, _) if is_rf => {
+            RestoreRequest::RegionFormats(rows.into_iter().map(|r| r.key).collect())
+        }
+        (false, Some(key)) if is_rf => RestoreRequest::RegionFormats(vec![key]),
         (true, _) if is_ve => {
             RestoreRequest::VisualEffects(rows.into_iter().map(|r| r.key).collect())
         }
@@ -1031,6 +1088,221 @@ mod tests {
         let module = app.tr.t("history.module.visual_effects");
         assert!(in_originals(&app, &out, &module).is_none());
         assert!(in_originals(&app, &out, "UI effects").is_none());
+    }
+
+    /// `id` set to `value` through the page's job (the fake's locale is
+    /// fr-FR), History open.
+    fn changed_format(
+        fx: &TempIcons,
+        ctx: &egui::Context,
+        id: crate::region_formats::RegionId,
+        value: &str,
+    ) -> WinTuneApp {
+        let mut app = fx.app(ctx);
+        app.request_rf_scan();
+        run_until_rf_scanned(&mut app, ctx);
+        app.set_rf_wanted(id, value.to_string());
+        app.start_rf_apply(ctx);
+        run_until_idle(&mut app, ctx);
+        assert!(
+            app.rf_store.has_backup("TEST\\user", id.key()),
+            "{}",
+            app.last_notice()
+        );
+        app.open_page(ActiveTab::History);
+        app
+    }
+
+    /// `(key, title, description)` of the Region formats originals.
+    fn rf_rows(app: &WinTuneApp) -> Vec<(String, String, String)> {
+        app.originals_of(OriginalsModule::RegionFormats)
+            .into_iter()
+            .map(|r| (r.key, r.title, r.description))
+            .collect()
+    }
+
+    /// A Region formats store on disk with one snapshot, History open.
+    fn saved_format(fx: &TempIcons, ctx: &egui::Context, key: &str, value: &str) -> WinTuneApp {
+        use crate::region_formats::{save_rf_store, RegionOriginal, RfBackupStore};
+        let mut app = fx.app(ctx);
+        let mut store = RfBackupStore::default();
+        store.record_first(
+            "TEST\\user",
+            key,
+            "2026-01-02 03:04:05",
+            RegionOriginal {
+                value: value.into(),
+                locale: "fr-FR".into(),
+            },
+        );
+        save_rf_store(&store, &app.env.rf_store_path).unwrap();
+        app.open_page(ActiveTab::History);
+        assert_eq!(app.rf_store_error, None);
+        app
+    }
+
+    #[test]
+    fn a_region_original_is_listed_with_its_value_and_restored() {
+        use crate::region_formats::RegionId::GroupingSymbol;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        // "." and not ",": the live decimal symbol is "," (ruling P2).
+        let mut app = changed_format(&fx, &ctx, GroupingSymbol, ".");
+        assert_eq!(fx.fake_region().value(GroupingSymbol), ".");
+        assert_eq!(fx.intl_broadcasts(), 1);
+
+        let out = settle(&mut app, &ctx);
+        let module = app.tr.t("history.module.region_formats");
+        let m = in_originals(&app, &out, &module).expect("group title drawn");
+        let title = "Digit grouping symbol";
+        let r = in_originals(&app, &out, title).expect("format row drawn");
+        assert!(r.y > m.y);
+        let rows = rf_rows(&app);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let (key, row_title, desc) = &rows[0];
+        assert_eq!(key, "grouping_symbol");
+        assert_eq!(row_title, title);
+        assert!(desc.contains("Original: \"\u{202F}\" (U+202F)"), "{desc}");
+        assert!(!desc.contains("saved under"), "{desc}");
+        assert!(drawn_texts(&out).contains(desc), "{:?}", drawn_texts(&out));
+
+        let label = restore_label(&app);
+        let at = button_on_row(&mut app, &ctx, title, &label);
+        click_at(&mut app, &ctx, at);
+        assert_eq!(
+            pending(&app),
+            Some(ConfirmAction::RestoreRegionFormats(vec![
+                "grouping_symbol".to_string()
+            ]))
+        );
+        assert!(!app.is_busy(), "a restore started without confirmation");
+
+        app.resolve_confirm(&ctx, true);
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(
+            fx.fake_region().value(GroupingSymbol),
+            "\u{202F}",
+            "{}",
+            app.last_notice()
+        );
+        assert_eq!(fx.intl_broadcasts(), 2);
+        assert!(rf_rows(&app).is_empty(), "{:?}", rf_rows(&app));
+        let out = settle(&mut app, &ctx);
+        assert!(in_originals(&app, &out, &module).is_none());
+        assert!(in_originals(&app, &out, title).is_none());
+    }
+
+    #[test]
+    fn restore_all_on_region_formats_passes_every_listed_key() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = saved_format(&fx, &ctx, "short_date", "dd/MM/yyyy");
+        app.rf_store.record_first(
+            "TEST\\user",
+            "list_separator",
+            "2026-01-02 03:04:05",
+            crate::region_formats::RegionOriginal {
+                value: ";".into(),
+                locale: "fr-FR".into(),
+            },
+        );
+        let module = app.tr.t("history.module.region_formats");
+        let all = restore_all(&app, 2);
+        let at = button_on_row(&mut app, &ctx, &module, &all);
+        click_at(&mut app, &ctx, at);
+        assert_eq!(
+            pending(&app),
+            Some(ConfirmAction::RestoreRegionFormats(vec![
+                "list_separator".to_string(),
+                "short_date".to_string(),
+            ]))
+        );
+    }
+
+    #[test]
+    fn a_snapshot_from_another_locale_says_so() {
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = changed_format(&fx, &ctx, ShortDate, "yyyy-MM-dd");
+        let saved_under = app.tr.t_args("rf.saved_under", &[&"fr-FR"]);
+        assert_eq!(saved_under, "(saved under fr-FR)");
+        let desc = rf_rows(&app)[0].2.clone();
+        assert!(!desc.contains(&saved_under), "{desc}");
+
+        fx.fake_region().set_locale("en-US");
+        app.request_rf_scan();
+        run_until_rf_scanned(&mut app, &ctx);
+        let desc = rf_rows(&app)[0].2.clone();
+        assert!(desc.contains("Original: dd/MM/yyyy, saved on "), "{desc}");
+        assert!(desc.ends_with(&format!(" {saved_under}")), "{desc}");
+        let out = settle(&mut app, &ctx);
+        assert!(drawn_texts(&out).contains(&desc), "{:?}", drawn_texts(&out));
+    }
+
+    #[test]
+    fn digit_grouping_is_listed_raw() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let app = saved_format(&fx, &ctx, "digit_grouping", "3;2;0");
+        let rows = rf_rows(&app);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].1, "Digit grouping");
+        assert!(
+            rows[0].2.starts_with("Original: 3;2;0, saved on "),
+            "{}",
+            rows[0].2
+        );
+    }
+
+    #[test]
+    fn an_unknown_region_format_is_listed_by_its_raw_key() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = saved_format(&fx, &ctx, "sdate", "/");
+        let rows = rf_rows(&app);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].0, "sdate");
+        assert_eq!(rows[0].1, "sdate");
+        assert!(
+            rows[0].2.starts_with("Original: /, saved on "),
+            "{}",
+            rows[0].2
+        );
+
+        let out = settle(&mut app, &ctx);
+        assert!(in_originals(&app, &out, "sdate").is_some());
+        let label = restore_label(&app);
+        let at = button_on_row(&mut app, &ctx, "sdate", &label);
+        click_at(&mut app, &ctx, at);
+        assert_eq!(
+            pending(&app),
+            Some(ConfirmAction::RestoreRegionFormats(vec![
+                "sdate".to_string()
+            ]))
+        );
+    }
+
+    #[test]
+    fn an_unreadable_region_store_shows_a_banner() {
+        use crate::region_formats::RegionId::ShortDate;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = changed_format(&fx, &ctx, ShortDate, "yyyy-MM-dd");
+        std::fs::write(&app.env.rf_store_path, "{ broken").unwrap();
+        app.reload_rf_store();
+        let error = app.rf_store_error.clone().expect("store error");
+        assert!(rf_rows(&app).is_empty());
+
+        let out = settle(&mut app, &ctx);
+        let banner = app.tr.t_args(
+            "originals.unreadable",
+            &[&messages::load_error(app.tr, &error)],
+        );
+        assert!(drawn_texts(&out).contains(&banner), "no banner");
+        let module = app.tr.t("history.module.region_formats");
+        assert!(in_originals(&app, &out, &module).is_none());
+        assert!(in_originals(&app, &out, "Short date").is_none());
     }
 
     #[test]
@@ -1718,19 +1990,24 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = fx.app_with_rules(&ctx, &[".foo"]);
 
-        // Idle: opening History reloads both stores.
+        // Idle: opening History reloads the stores.
+        let rf_sentinel = corrupt("region-formats-backups.json", "sentinel");
         app.backup_store_error = Some(corrupt("backups.json", "sentinel"));
         app.tweak_store_error = Some(corrupt("tweaks-backups.json", "sentinel"));
+        app.rf_store_error = Some(rf_sentinel.clone());
         app.open_page(ActiveTab::History);
         assert_eq!(app.backup_store_error, None);
         assert_eq!(app.tweak_store_error, None);
+        assert_eq!(app.rf_store_error, None);
 
         // Under a running job they are left alone.
         app.open_page(ActiveTab::Home);
         let release = hold_job(&mut app);
         app.backup_store_error = Some(corrupt("backups.json", "sentinel"));
         app.tweak_store_error = Some(corrupt("tweaks-backups.json", "sentinel"));
+        app.rf_store_error = Some(rf_sentinel.clone());
         app.open_page(ActiveTab::History);
+        assert_eq!(app.rf_store_error, Some(rf_sentinel));
         assert_eq!(
             app.backup_store_error,
             Some(corrupt("backups.json", "sentinel"))

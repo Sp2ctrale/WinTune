@@ -32,16 +32,20 @@ the library, so it can be tested without the GUI and without elevation.
   importing one restores the exact state.
 - **Engines**: `associations`, `tweaks`, `context_menu`, `startup` and `environment`. Each one works on
   an injectable target (`AssocTarget`, `TweakTarget`, `MenuTarget`, `StartupTarget`, `EnvTarget`). Production uses the real hives;
-  tests point the target at `HKCU\Software\WinTuneTest\<unique>`. `mouse_keyboard` and `visual_effects` are the exception: each
-  works on an injectable API trait (`InputApi`, `EffectsApi`: the Windows settings API, not the registry), and tests use a fake.
-- **`sysparams`**: what those two modules share, and nothing more: `SettingValue`
+  tests point the target at `HKCU\Software\WinTuneTest\<unique>`. `mouse_keyboard`, `visual_effects` and `region_formats` are the exception: each
+  works on an injectable API trait (`InputApi`, `EffectsApi`, `RegionApi`: the Windows settings API, not the registry), and tests use a fake.
+- **`sysparams`**: what those three modules share, and nothing more: `SettingValue`
   and `Shape`, `ApiError` and the raw `SystemParametersInfoW` GET and SET
   executor (the value in `uiParam`, in `pvParam`, an array in `pvParam`, or an
-  `ANIMATIONINFO`), the account check, the snapshot store type
-  (`SpiBackupStore`) and the read-only `.reg` value export (`export_values`).
-  Each module keeps its own id enum, descriptor table, trait, fake, catalog and
-  engine; `mouse_keyboard` re-exports the moved names, so its code and tests
-  and its store file are unchanged.
+  `ANIMATIONINFO`), the account check, the generic snapshot store
+  `SnapshotStore<V>` (per user, then id, `{ timestamp, value: V }` plus the
+  optional `companion_of`; `SpiBackupStore` is `SnapshotStore<SettingValue>`),
+  `SETTINGCHANGE_TIMEOUT_MS` (5000, the `WM_SETTINGCHANGE` timeout of both the
+  Environment variables and the Region formats broadcasts) and the read-only
+  `.reg` value export (`export_values`). Each module keeps its own id enum,
+  descriptor table, trait, fake, catalog and engine; `mouse_keyboard`
+  re-exports the moved names, so its code and tests and its store file are
+  unchanged.
 - **Stores**: small JSON files under `%ProgramData%\Wintune`.
 
 | File | Owner | Rule |
@@ -54,6 +58,7 @@ the library, so it can be tested without the GUI and without elevation.
 | `environment-backups.json` | `environment` | Same rule as `backups.json`. Snapshots are keyed by user, then by slot id: one value of HKCU `Environment` (the value path `Environment` and the variable name). Next to `users` it holds `renames`, per user: groups of slot ids (a rename's two slots) restored together. A store without `renames` loads |
 | `mouse-keyboard-backups.json` | `mouse_keyboard` | Same rule as `backups.json`: unreadable blocks Apply and Restore. Snapshots are keyed by user, then by setting id, as `{ timestamp, value }`, where `value` is what the setting's GET returned (`Number`, `Flag` or the precision array). No registry bytes: its type is parallel to `backups::UserBackups`, not that type |
 | `visual-effects-backups.json` | `visual_effects` | Same rule and the same shared type (`sysparams::SpiBackupStore`) as `mouse-keyboard-backups.json`. Snapshots are keyed by user, then by effect id, as `{ timestamp, value }` plus an optional `companion_of` (the master's id), left out of the JSON when empty so the Mouse & keyboard file stays byte-identical |
+| `region-formats-backups.json` | `region_formats` | Same rule as `mouse-keyboard-backups.json`: unreadable blocks Apply and Restore. Read and written through `sysparams::SnapshotStore<RegionOriginal>` (`RfBackupStore`). Snapshots are keyed by user, then by format id, as `{ timestamp, value: { value, locale } }`: the text `GetLocaleInfoEx` returned and the regional format's name (`fr-FR`) at snapshot time. No `companion_of` |
 | `history.jsonl` | `history` | Append-only. A damaged line is skipped, never fatal |
 | `reg-backups\*.reg` | engines | A `.reg` safety net written before each apply |
 
@@ -456,6 +461,95 @@ worker thread.
 - **Page** (`ui/visual_effects_tab.rs`, `ui/visual_effects_state.rs`): see the
   UI section.
 
+## Region formats engine
+
+`region_formats` (`src/region_formats/`) reads and changes 22 date, time,
+number and currency formats of the signed-in user through `SetLocaleInfoW` and
+`GetLocaleInfoEx`. It never writes `HKCU\Control Panel\International` (or any
+other key): the registry is read only, for the `.reg` net. Every SET runs on the
+job worker thread; the previews are the only Windows calls on the UI thread,
+and they are read-only.
+
+- **Catalog** (`catalog.rs`): pure. `RegionId` (22 ids in section and write
+  order; `key()` is the join key between row, pending choice, store and
+  History; `from_key` the way back), `RfSection` (four), `RfControl` (a picture
+  of a `PictureKind`, a symbol field, a choice list, a toggle, a segmented
+  control), `choices`, `fixed_pictures`, `max_units` (UTF-16 units, without the
+  NUL) and `SYMBOL_PAIRS` (decimal and grouping, for numbers and currency). One
+  static `RF_DESCRIPTORS` table (id, `LCTYPE`) feeds the real backend, the
+  catalog and the drift test; a test pins each `LCTYPE` against its windows-sys
+  constant. The issues are enums: `RfRule` (why a value may not be written),
+  `RfProblem` (refused before any SET), `RfFailure` (after writing started).
+- **Validation** (`validate.rs`): pure. `check_value` checks NUL, then control
+  characters, then the length, then the control's own rules (enumeration text,
+  empty, digits, picture letters). The quote scan (`unquoted_letters`) walks a
+  picture left to right: `''` is a literal quote, a single `'` opens or closes
+  quoted text, quoted text is not checked, and the picture must end outside a
+  quote. `check_pair` is the decimal != grouping rule, `check_restore` the "no
+  NUL" rule of a restore, and `first_pattern` cuts a `short_time` list at its
+  first unquoted `;` for the preview.
+- **Samples** (`samples.rs`): pure. The number and currency samples from
+  Learn's tables (1.1 with the given decimal and currency symbols), the grouping
+  samples (123456789), the digit and leading-zero samples, and `symbol_text`:
+  a symbol in quotes, with its code points when it holds a blank or invisible
+  character (`" " (U+202F)`).
+- **Backend** (`backend.rs`): the `RegionApi` trait (`get`, `get_default`,
+  `set`, `locale_name`, `display_name`, `format_date`, `format_time`).
+  `NlsRegion` is the real one, only in `AppEnv::system`: `GetLocaleInfoEx` with
+  a `NULL` locale name (a size call, then the read; `get_default` adds
+  `LOCALE_NOUSEROVERRIDE`), `SetLocaleInfoW(LOCALE_USER_DEFAULT, …)`,
+  `GetUserDefaultLocaleName` into 85 units, `GetDateFormatEx` /
+  `GetTimeFormatEx` on the fixed sample instant. A value that is not valid
+  UTF-16 is an `ApiError` with code 13. `FakeRegion` is a map seeded with the
+  fr-FR values seen on the development PC, a defaults map, a locale name, a
+  call log, and switches to fail a GET, a default GET, a SET, a readback, the
+  locale or display name, or a preview, to keep another value after a SET, and
+  to change a value or the locale from outside. `broadcast_intl` and
+  `open_region_settings` are plain functions injected through `AppEnv`
+  (`notify_intl`, `open_region_settings`), so no test broadcasts or opens
+  Settings.
+- **Store** (`store.rs`): `RegionOriginal { value, locale }`, `RfBackupStore`
+  (`SnapshotStore<RegionOriginal>`), saved through `persist`.
+  `export_international` writes the `.reg` net: the values directly in
+  `INTERNATIONAL_KEY` (`Control Panel\International`), read only, never
+  imported by WinTune.
+- **Scan** (`scan_region_formats`): `get` and `get_default` per id, the locale
+  name, the display name and the account check. Never a SET. A format whose
+  GET fails is locked; a failed default only disables "Windows default".
+- **Apply** (`apply_region_formats`): the account check; then every change is
+  validated (any problem refuses, nothing written); then each touched id is
+  read, with the locale name and, when one side of a symbol pair is touched and
+  the other is not, the other side, and both pair rules are checked on the
+  resulting values (the pair check comes after the reads because it needs the
+  live partner). A failed read refuses (`Unreadable`, `LocaleUnknown`). Then
+  the snapshots on first touch (value and locale), the store saved and the
+  `.reg` written (a failed `.reg` puts the store back, in memory and on disk;
+  nothing is applied). Then the writes in catalog order, each SET followed by
+  its GET (`SetFailed`, `Unverified`, `Mismatch`; the next id is still
+  written).
+- **Forget** each snapshot whose readback equals its original value (the
+  locale is not compared), then save the store if it changed
+  (`StoreNotSaved`). A refused SET has no readback: its after value is the live
+  value read before the writes, so a first-touch snapshot it took is forgotten
+  (ruling R6, as Visual effects).
+- **Restore** (`restore_region_formats`): the account check, then per id: an
+  unknown id (`UnknownSetting`), a missing snapshot (`NoOriginal`) and a stored
+  NUL (`Invalid { rule: Nul }`) are reported and skipped while the others are
+  restored. Each stored value is written exactly, read back and forgotten on a
+  match. No `.reg` and no locale read: a snapshot saved under another regional
+  format is restored all the same.
+- **Broadcast:** after an Apply or a Restore in which at least one SET returned
+  `Ok`, the injected `notify_intl` is called once: `broadcast_intl` sends
+  `WM_SETTINGCHANGE` with `"intl"` through `SendMessageTimeoutW` with
+  `SMTO_ABORTIFHUNG` and `sysparams::SETTINGCHANGE_TIMEOUT_MS`, the result
+  ignored. `RfReport.issues` match `report.errors` one to one; the History
+  lines are English (`english_issue`), and the UI translates the enums.
+- **Drift test** (`mod.rs`): `registry-reference.md`'s `## Region formats`
+  section names every id, every `LCTYPE` in hex, the backing key, the store
+  file and the three calls.
+- **Page** (`ui/region_formats_tab.rs`, `ui/region_formats_state.rs`): see the
+  UI section.
+
 ## Safety model (every module that writes to the registry)
 
 1. **Validate.** Values that would hit the wrong place are refused: path
@@ -475,11 +569,11 @@ worker thread.
 - **The frame** (`ui/shell.rs`). A grouped navigation on the left, one page
   in the middle, and two kinds of notice: toasts for results and a progress
   bar while a job runs. The pages are Home, File associations, Explorer &
-  Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Icons, History and Settings. Home (`home.rs`) shows one tile per
+  Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Icons, History and Settings. Home (`home.rs`) shows one tile per
   module (the Startup apps tile reads "{n} apps, {m} turned off", counting
   every item that is not On; the Environment variables tile reads "{n} variables, {m} folders in Path",
   counting `Path` among the variables; the Mouse & keyboard tile reads "{n} settings changed by WinTune",
-  this user's snapshot count; the Visual effects tile reads "{n} effects changed by WinTune", the same count with the master's companions left out), a drift banner and the recent operations. Settings (`settings.rs`)
+  this user's snapshot count; the Visual effects tile reads "{n} effects changed by WinTune", the same count with the master's companions left out; the Region formats tile reads "{n} formats changed by WinTune", this user's snapshot count), a drift banner and the recent operations. Settings (`settings.rs`)
   and History (`history_panel.rs`) are pages too. `config.json` is saved by `autosave.rs`
   one second after the last edit, and always before the window closes.
 - **`open_page` is the single entry** for switching page. It reloads the
@@ -514,6 +608,24 @@ worker thread.
   `originals.rs` add the History filter chip and the Saved originals group
   (companions are not listed; the master's row says "also restores {0}
   effects"). Nav icon `E771`.
+- **Region formats modules.** `region_formats_tab.rs` draws the page (the
+  Regional format card with its Settings button, four kit sections, a
+  `SettingRow` per format with a `kit::dropdown` or `kit::text_field`, the
+  preview or sample under it, the `…` menu with "Windows default" and "Restore
+  original", the **ISO 8601** and **Format defaults** presets that only fill
+  pending choices, and the account banner). `region_formats_state.rs` holds the
+  scan job and the pending values (`rf_pending`), plus three pieces of UI
+  state: the per-row "Custom…" flags (`rf_custom_open`: set by picking
+  "Custom…" or by a pending picture that is in no entry, cleared only when
+  another entry is picked), the remembered locale (`rf_last_locale`: a scan
+  that reads another locale name drops every pending value and closes every
+  "Custom…" field, with a toast when that dropped something; a failed locale
+  read neither drops nor replaces it) and the preview cache (`rf_previews`,
+  keyed by picture kind and picture, cleared by every scan). The apply and
+  restore jobs live in `jobs.rs` (`start_rf_apply`, `RunningJob::RegionFormats`),
+  and `history_panel.rs` and `originals.rs` add the History filter chip and the
+  Saved originals group (the value shown as outside its control, plus "(saved
+  under fr-FR)" when the snapshot's locale is not the scan's). Nav icon `E774`.
 - **One file per page.** The two tweak tabs share `tweaks_tab.rs`, and each
   shows its own `TweakGroup`s. They are kit pages: a section per group, a
   `SettingRow` per tweak with its state pill, and a `…` menu on rows that

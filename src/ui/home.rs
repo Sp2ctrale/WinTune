@@ -89,6 +89,7 @@ impl WinTuneApp {
             .backups_of(&self.env.user_label)
             .map_or(0, |b| b.len());
         let ve_saved = self.ve_store.own_backups(&self.env.user_label).len();
+        let rf_saved = self.rf_store.own_backups(&self.env.user_label).len();
         vec![
             ModuleSummary {
                 page: ActiveTab::Associations,
@@ -139,6 +140,19 @@ impl WinTuneApp {
                         "home.visual_effects_status"
                     },
                     &[&ve_saved],
+                ),
+                drift: 0,
+            },
+            ModuleSummary {
+                page: ActiveTab::RegionFormats,
+                icon: kit::Icon::Region,
+                status: tr.t_args(
+                    if rf_saved == 1 {
+                        "home.region_formats_status_one"
+                    } else {
+                        "home.region_formats_status"
+                    },
+                    &[&rf_saved],
                 ),
                 drift: 0,
             },
@@ -612,6 +626,52 @@ mod tests {
         app.active_tab = ActiveTab::Home;
         click_text(&mut app, &ctx, &one);
         assert_eq!(app.active_tab, ActiveTab::VisualEffects);
+    }
+
+    #[test]
+    fn the_region_formats_tile_counts_snapshots() {
+        use crate::region_formats::RegionOriginal;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.rule_statuses.clear();
+        app.tweak_statuses.clear();
+        assert!(app.rf_scan.is_none());
+        let none = app.tr.t_args("home.region_formats_status", &[&0]);
+        assert_eq!(status_of(&app, ActiveTab::RegionFormats), (none, 0));
+        // After the Visual effects tile.
+        let pages: Vec<ActiveTab> = app.module_summaries().iter().map(|s| s.page).collect();
+        let ve = pages
+            .iter()
+            .position(|&p| p == ActiveTab::VisualEffects)
+            .unwrap();
+        assert_eq!(pages.get(ve + 1), Some(&ActiveTab::RegionFormats));
+
+        for key in ["short_date", "list_separator"] {
+            app.rf_store.record_first(
+                "TEST\\user",
+                key,
+                "2026-01-02 03:04:05",
+                RegionOriginal {
+                    value: "x".into(),
+                    locale: "fr-FR".into(),
+                },
+            );
+        }
+        let expected = app.tr.t_args("home.region_formats_status", &[&2]);
+        assert_eq!(expected, "2 formats changed by WinTune");
+        assert_eq!(
+            status_of(&app, ActiveTab::RegionFormats),
+            (expected.clone(), 0)
+        );
+
+        app.rf_store.forget("TEST\\user", "list_separator");
+        let one = app.tr.t_args("home.region_formats_status_one", &[&1]);
+        assert_eq!(one, "1 format changed by WinTune");
+        assert_eq!(status_of(&app, ActiveTab::RegionFormats), (one.clone(), 0));
+        app.active_tab = ActiveTab::Home;
+        click_text(&mut app, &ctx, &one);
+        assert_eq!(app.active_tab, ActiveTab::RegionFormats);
     }
 
     #[test]

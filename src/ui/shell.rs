@@ -84,6 +84,7 @@ impl WinTuneApp {
             self.reload_env_store();
             self.reload_mk_store();
             self.reload_ve_store();
+            self.reload_rf_store();
         }
         if page == ActiveTab::Associations && self.active_tab != page {
             self.request_status_refresh();
@@ -1889,6 +1890,15 @@ mod tests {
             },
         );
         ve_entry.time = "2000-01-05 00:00:00".into();
+        let mut rf_entry = crate::history::HistoryEntry::from_report(
+            "Region formats",
+            "Restore",
+            &crate::associations::OperationReport {
+                succeeded: vec!["short_date".into()],
+                ..Default::default()
+            },
+        );
+        rf_entry.time = "2000-01-06 00:00:00".into();
         app.history = vec![
             entry,
             menu_entry,
@@ -1896,6 +1906,7 @@ mod tests {
             env_entry,
             mk_entry,
             ve_entry,
+            rf_entry,
         ];
         app.open_page(ActiveTab::History);
         // A changed mouse setting's original (`open_page` reloaded the
@@ -1922,6 +1933,17 @@ mod tests {
                 "ui_effects",
             );
         }
+        // A region format's original, saved under another locale than the
+        // scan's (fr-FR).
+        app.rf_store.record_first(
+            "TEST\\user",
+            "short_date",
+            "2026-01-02 03:04:07",
+            crate::region_formats::RegionOriginal {
+                value: "M/d/yyyy".into(),
+                locale: "en-US".into(),
+            },
+        );
         // Same for an environment variable's original.
         app.env_store
             .snapshots
@@ -2097,6 +2119,29 @@ mod tests {
             "{desc:?} with {companions:?} not drawn on History"
         );
 
+        // The Region formats operation and original, with its locale.
+        let module = app.tr.t("history.module.region_formats");
+        let action = crate::i18n::messages::history_action(app.tr, "Restore");
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("2000-01-06") && t.contains(&module) && t.contains(&action)),
+            "no Region formats operation: {texts:?}"
+        );
+        let title =
+            crate::i18n::messages::rf_title(app.tr, crate::region_formats::RegionId::ShortDate);
+        assert!(
+            all_groups.contains(&title),
+            "{title:?} (saved original) not drawn"
+        );
+        let desc = format!(
+            "{} {}",
+            app.tr
+                .t_args("rf.original_desc", &[&"M/d/yyyy", &"2026-01-02 03:04:07"]),
+            app.tr.t_args("rf.saved_under", &[&"en-US"])
+        );
+        assert!(texts.contains(&desc), "{desc:?} not drawn on History");
+
         // Home: the Startup apps tile, with the counts of the last scan.
         app.active_tab = ActiveTab::Home;
         let mut home = Vec::new();
@@ -2123,6 +2168,8 @@ mod tests {
             app.tr.t_args("home.mouse_keyboard_status_one", &[&1]),
             app.tr.t("nav.visual_effects"),
             app.tr.t_args("home.visual_effects_status_one", &[&1]),
+            app.tr.t("nav.region_formats"),
+            app.tr.t_args("home.region_formats_status_one", &[&1]),
         ] {
             assert!(
                 home.contains(&drawn),

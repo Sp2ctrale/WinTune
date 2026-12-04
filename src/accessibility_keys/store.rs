@@ -47,10 +47,7 @@ pub(crate) mod test_support {
     pub(crate) use crate::sysparams::test_support::Fixture;
     use std::path::PathBuf;
 
-    #[allow(
-        dead_code,
-        reason = "used by the apply and restore tests of later tasks"
-    )]
+    #[expect(dead_code, reason = "first used by the engine tests (Task 4)")]
     pub(crate) const USER: &str = "TEST\\user";
 
     /// The shared sandbox, seeded with the six keys; `HighContrast` (which

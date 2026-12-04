@@ -268,7 +268,7 @@ impl FakeAccessKeys {
     }
 
     /// Every GET of `block` fails.
-    #[allow(dead_code, reason = "used by the scan and apply tests of later tasks")]
+    #[expect(dead_code, reason = "first used by the engine tests (Task 4)")]
     pub(crate) fn fail_get(&self, block: Block) {
         self.fail_get_from(block, 1);
     }
@@ -309,7 +309,7 @@ impl FakeAccessKeys {
             .insert(block, (nth, Box::new(alter)));
     }
 
-    #[allow(dead_code, reason = "used by the scan tests of later tasks")]
+    #[expect(dead_code, reason = "first used by the scan tests (Task 4)")]
     pub(crate) fn set_ui_effects(&self, result: Result<bool, ApiError>) {
         self.lock().ui_effects = result;
     }
@@ -419,25 +419,83 @@ mod tests {
         assert!(to_raw(&BlockValue::Cues(true)).is_none());
         assert!(to_raw(&BlockValue::Duration(5)).is_none());
         assert!(empty(Block::KeyboardCues).is_none());
-        for b in [
-            Block::StickyKeys,
-            Block::FilterKeys,
-            Block::ToggleKeys,
-            Block::MouseKeys,
-        ] {
-            assert!(empty(b).is_some());
-        }
+        assert!(empty(Block::MessageDuration).is_none());
+        assert!(matches!(empty(Block::StickyKeys), Some(Raw::Sticky(_))));
+        assert!(matches!(empty(Block::FilterKeys), Some(Raw::Filter(_))));
+        assert!(matches!(empty(Block::ToggleKeys), Some(Raw::Toggle(_))));
+        assert!(matches!(empty(Block::MouseKeys), Some(Raw::Mouse(_))));
+    }
+
+    #[test]
+    fn each_field_lands_in_the_windows_member_of_the_same_meaning() {
+        // The seeds' fields are all distinct, so a swap of two fields (in
+        // both directions, which a round trip cannot see) fails here.
+        let [sticky, filter, toggle, mouse] = seeds();
+        let Some(Raw::Sticky(s)) = to_raw(&sticky) else {
+            panic!("sticky")
+        };
+        assert_eq!(s.dwFlags, 0x1FE);
+        let Some(Raw::Filter(f)) = to_raw(&filter) else {
+            panic!("filter")
+        };
+        assert_eq!(
+            (
+                f.dwFlags,
+                f.iWaitMSec,
+                f.iDelayMSec,
+                f.iRepeatMSec,
+                f.iBounceMSec
+            ),
+            (0x7E, 1000, 1001, 500, 7)
+        );
+        let Some(Raw::Toggle(t)) = to_raw(&toggle) else {
+            panic!("toggle")
+        };
+        assert_eq!(t.dwFlags, 0x3E);
+        let Some(Raw::Mouse(m)) = to_raw(&mouse) else {
+            panic!("mouse")
+        };
+        assert_eq!(
+            (
+                m.dwFlags,
+                m.iMaxSpeed,
+                m.iTimeToMaxSpeed,
+                m.iCtrlSpeed,
+                m.dwReserved1,
+                m.dwReserved2
+            ),
+            (0x1000003E, 80, 3000, 9, 1, 2)
+        );
     }
 
     #[test]
     fn the_fake_starts_observed_and_logs_every_call() {
         let fake = FakeAccessKeys::new();
-        assert_eq!(
-            fake.value(Block::StickyKeys),
-            BlockValue::Sticky { flags: 0x1FE }
-        );
-        assert_eq!(fake.value(Block::KeyboardCues), BlockValue::Cues(false));
-        assert_eq!(fake.value(Block::MessageDuration), BlockValue::Duration(5));
+        let mouse_seed = BlockValue::Mouse {
+            flags: 0x1000003E,
+            max_speed: 80,
+            time_to_max: 3000,
+            ctrl_speed: 0,
+            reserved1: 0,
+            reserved2: 0,
+        };
+        let observed = [
+            BlockValue::Sticky { flags: 0x1FE },
+            BlockValue::Filter {
+                flags: 0x7E,
+                wait: 1000,
+                delay: 1000,
+                repeat: 500,
+                bounce: 0,
+            },
+            BlockValue::Toggle { flags: 0x3E },
+            mouse_seed,
+            BlockValue::Cues(false),
+            BlockValue::Duration(5),
+        ];
+        for (block, want) in Block::ALL.into_iter().zip(observed) {
+            assert_eq!(fake.value(block), want);
+        }
         assert_eq!(fake.ui_effects(), Ok(true));
 
         fake.alter_on_set(Block::StickyKeys, |v| {
@@ -474,29 +532,60 @@ mod tests {
             fake.get(Block::ToggleKeys),
             Ok(BlockValue::Toggle { flags: 0x3E })
         );
-
-        fake.fail_set(Block::MouseKeys);
+        // The alter ran once: the third GET did not reset the stored value.
         assert_eq!(
-            fake.set(&BlockValue::Mouse {
-                flags: 1,
-                max_speed: 1,
-                time_to_max: 1,
-                ctrl_speed: 0,
-                reserved1: 0,
-                reserved2: 0
-            }),
-            Err(ApiError { code: 5 })
+            fake.value(Block::ToggleKeys),
+            BlockValue::Toggle { flags: 0x3E }
         );
+
+        let refused = BlockValue::Mouse {
+            flags: 1,
+            max_speed: 1,
+            time_to_max: 1,
+            ctrl_speed: 0,
+            reserved1: 0,
+            reserved2: 0,
+        };
+        fake.fail_set(Block::MouseKeys);
+        assert_eq!(fake.set(&refused), Err(ApiError { code: 5 }));
+        // A refused SET stores nothing.
+        assert_eq!(fake.value(Block::MouseKeys), mouse_seed);
+
         fake.fail_readback(Block::MessageDuration);
+        // The readback only fails after a SET.
+        assert_eq!(
+            fake.get(Block::MessageDuration),
+            Ok(BlockValue::Duration(5))
+        );
         fake.set(&BlockValue::Duration(7)).unwrap();
+        assert_eq!(fake.value(Block::MessageDuration), BlockValue::Duration(7));
         assert_eq!(fake.get(Block::MessageDuration), Err(ApiError { code: 5 }));
 
-        let calls = fake.calls();
-        assert_eq!(calls[0], AkCall::UiEffects);
-        assert_eq!(calls[1], AkCall::Set(BlockValue::Sticky { flags: 0 }));
-        assert_eq!(calls[2], AkCall::Get(Block::FilterKeys));
-        assert_eq!(calls.last(), Some(&AkCall::Get(Block::MessageDuration)));
-        assert_eq!(fake.sets().len(), 3);
+        assert_eq!(
+            fake.calls(),
+            vec![
+                AkCall::UiEffects,
+                AkCall::Set(BlockValue::Sticky { flags: 0 }),
+                AkCall::Get(Block::FilterKeys),
+                AkCall::Get(Block::FilterKeys),
+                AkCall::Get(Block::FilterKeys),
+                AkCall::Get(Block::ToggleKeys),
+                AkCall::Get(Block::ToggleKeys),
+                AkCall::Get(Block::ToggleKeys),
+                AkCall::Set(refused),
+                AkCall::Get(Block::MessageDuration),
+                AkCall::Set(BlockValue::Duration(7)),
+                AkCall::Get(Block::MessageDuration),
+            ]
+        );
+        assert_eq!(
+            fake.sets(),
+            vec![
+                BlockValue::Sticky { flags: 0 },
+                refused,
+                BlockValue::Duration(7)
+            ]
+        );
     }
 
     #[test]

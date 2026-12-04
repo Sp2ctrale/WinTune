@@ -610,7 +610,7 @@ keeps under `HKCU\Control Panel` are read only, for a `.reg` safety net.
 | `SystemParametersInfoW` GET actions (the Get column of the table below) | The live value of every setting, at each scan, before each Apply (to snapshot it) and right after each SET (the readback) |
 | `GetSystemMetrics(SM_SWAPBUTTON)` | The swapped buttons: there is no `SystemParametersInfoW` GET for them |
 | `GetDoubleClickTime` | The double-click time: there is no `SystemParametersInfoW` GET for it |
-| `SPI_GETFILTERKEYS` | Whether Filter Keys is on, for the note on the Keyboard section. A failed read counts as off. Read only: WinTune never writes Filter Keys |
+| `SPI_GETFILTERKEYS` | Whether Filter Keys is on, for the note on the Keyboard section. A failed read counts as off. Read only here: Accessibility keys owns Filter Keys |
 | `GetUserNameExW` and `WTSQuerySessionInformationW` | The account check: the account WinTune runs as, read from the process token (not from `%USERNAME%`), against the user signed in to the current session. If they differ, or the check fails, the page is replaced by a banner and nothing is applied |
 | `HKCU\Control Panel\Mouse`, `HKCU\Control Panel\Desktop` and `HKCU\Control Panel\Keyboard` | The values directly in each key (not subkeys), read only, for the `.reg` net below |
 
@@ -1003,8 +1003,8 @@ switch; Learn documents smoothing plus smoothing type, DOCUMENTED), font
 smoothing orientation (`SPI_[GS]ETFONTSMOOTHINGORIENTATION`, RGB or BGR
 per panel, the ClearType Text Tuner's job; the pair is DOCUMENTED, RGB was
 OBSERVED on the development PC), menu underlines
-(`SPI_[GS]ETMENUUNDERLINES`, keyboard cues for accessibility, not an
-effect; DOCUMENTED, off on the development PC, OBSERVED), "disable
+(`SPI_[GS]ETMENUUNDERLINES`, owned by Accessibility keys as
+`keyboard_cues`; this page links there), "disable
 overlapped content" (`SPI_[GS]ETDISABLEOVERLAPPEDCONTENT`, a low-vision
 accessibility setting that is not in the dialog; DOCUMENTED, off on the
 development PC, OBSERVED) and "Show window contents while dragging" (`SPI_[GS]ETDRAGFULLWINDOWS`, owned
@@ -1383,6 +1383,362 @@ the starting values first (or use History's **Restore all** at the end).
 Record anything that differs, with the step and the Windows version, before
 merging.
 
+## Accessibility keys
+
+The Accessibility keys module shows and changes 18 settings of the signed-in
+user, in five sections: Sticky Keys, Filter Keys, Toggle Keys, Mouse Keys, and
+Keyboard and notifications. They are the four keyboard accessibility features
+with their shortcuts and a few documented options, plus keyboard access-key
+underlines and how long notifications stay. The module writes nothing to the
+registry. Every change goes through `SystemParametersInfoW`; the values Windows
+keeps under `HKCU\Control Panel\Accessibility` are read only, for a `.reg`
+safety net.
+
+Pages on Microsoft Learn are named below by their path under
+`https://learn.microsoft.com/en-us/windows/win32/`. DOCUMENTED means a Learn
+page says it, OBSERVED means it was seen on the development PC (Windows 11,
+build 26300) or in the windows-sys 0.59 sources, and FOLKLORE means it is
+commonly reported but not on Learn. "Qualified" means Learn prefixes the
+meaning of a bit with "Windows 95/98, Windows 2000:" (or a near variant) and
+says nothing about later versions.
+
+### What WinTune reads
+
+| Source | Use |
+| --- | --- |
+| `SPI_GETSTICKYKEYS` 0x003A, `SPI_GETFILTERKEYS` 0x0032, `SPI_GETTOGGLEKEYS` 0x0034, `SPI_GETMOUSEKEYS` 0x0036 | The four structures, each with `cbSize` set and `uiParam` = the structure's size (8, 24, 8 and 28 bytes). A `uiParam` of 0, as the other SPI modules pass, is not accepted. Read at each scan, before each Apply (to snapshot), right before each SET (the fresh read of the read-modify-write) and right after it (the readback) |
+| `SPI_GETKEYBOARDCUES` 0x100A, `SPI_GETMESSAGEDURATION` 0x2016 | The two plain values: a `BOOL` and a `ULONG` in `pvParam`. The same reads at the same moments |
+| `SPI_GETUIEFFECTS` 0x103E | Only on the failure path of `keyboard_cues`: when its readback differs, to tell "held off by UI effects" from a mismatch |
+| `GetUserNameExW` and `WTSQuerySessionInformationW` | The account check, as in Mouse & keyboard: the account WinTune runs as, read from the process token, against the user signed in to the current session. If they differ, or the check fails, the sections are replaced by a banner and nothing is applied |
+| The six keys of the `.reg` net below | The values directly in each key, read only |
+
+### What WinTune writes
+
+Nothing directly. WinTune never writes `HKCU\Control Panel\Accessibility`,
+`HKCU\Control Panel\Desktop` or any other registry key for this module, and it
+never deletes a value.
+
+Each change is one `SystemParametersInfoW` SET with `SPIF_UPDATEINIFILE |
+SPIF_SENDCHANGE`, made only on Apply or Restore, on the job worker thread.
+`SPIF_UPDATEINIFILE` writes the new value to the user profile and
+`SPIF_SENDCHANGE` broadcasts `WM_SETTINGCHANGE` after it (DOCUMENTED), so
+WinTune makes no separate broadcast. A SET of a structure must carry all its
+members (DOCUMENTED), so WinTune writes a structure by read-modify-write:
+
+1. A fresh GET of the whole structure.
+2. Only the bits and fields of the rows being changed take their wanted value.
+   Every other bit and field keeps the value just read, including the state
+   bits Windows ignores on a SET.
+3. One SET of the whole structure.
+4. A GET again, then the readback check below.
+
+`keyboard_cues` and `notification_time` are single values: the SET takes the
+value as `pvParam` (0 or 1, or the seconds) and a GET into a `u32` reads it
+back.
+
+An Apply runs in this order, and any refusal before step 6 writes nothing:
+
+1. The account check.
+2. Every pending value is checked against the ranges below.
+3. Every structure or value the Apply touches is read. A failed read refuses
+   the Apply.
+4. Each touched row gets a snapshot on first touch, from that read. An existing
+   snapshot is kept. `keyboard_cues` is snapshotted like every row, even while
+   UI effects is off (ruling R1; checklist item 7).
+5. `accessibility-keys-backups.json` is saved, then the `.reg` is written. If
+   either fails, nothing is applied.
+6. The writes, one read-modify-write per structure, in the order Sticky Keys,
+   Filter Keys, Toggle Keys, Mouse Keys, keyboard cues, notification time. A
+   failure on one structure is reported and the next is still written.
+7. A snapshot whose readback equals its original is dropped, and the store is
+   saved again. A refused SET or a failed fresh GET has no readback, so a
+   snapshot this Apply took for it is dropped. An unverified or held row keeps
+   its snapshot.
+
+### The settings
+
+The hex of a bit is its value in `dwFlags`. "Field" is a numeric member of the
+structure. The SET column is the action WinTune calls; the GET column is its
+pair. The bit and action values are the windows-sys 0.59 constants (OBSERVED);
+a catalog test pins each of them.
+
+| Id | Section | Structure or value | Bit or field | Hex | GET | SET | Control | Range | Learn page |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `sticky_keys` | Sticky Keys | `STICKYKEYS` | `SKF_STICKYKEYSON` | 0x00000001 | 0x003A | 0x003B | toggle | on / off | `api/winuser/ns-winuser-stickykeys` |
+| `sticky_shortcut` | Sticky Keys | `STICKYKEYS` | `SKF_HOTKEYACTIVE` | 0x00000004 | 0x003A | 0x003B | toggle, "Press Shift five times" | on / off | same |
+| `sticky_lock` | Sticky Keys | `STICKYKEYS` | `SKF_TRISTATE` | 0x00000080 | 0x003A | 0x003B | toggle, lock a modifier pressed twice | on / off | same |
+| `sticky_two_keys_off` | Sticky Keys | `STICKYKEYS` | `SKF_TWOKEYSOFF` | 0x00000100 | 0x003A | 0x003B | toggle | on / off | same |
+| `sticky_sound` | Sticky Keys | `STICKYKEYS` | `SKF_AUDIBLEFEEDBACK` | 0x00000040 | 0x003A | 0x003B | toggle | on / off | same |
+| `filter_keys` | Filter Keys | `FILTERKEYS` | `FKF_FILTERKEYSON` | 0x00000001 | 0x0032 | 0x0033 | toggle; turning on asks first | on / off | `api/winuser/ns-winuser-filterkeys` |
+| `filter_shortcut` | Filter Keys | `FILTERKEYS` | `FKF_HOTKEYACTIVE` | 0x00000004 | 0x0032 | 0x0033 | toggle, "Hold right Shift for 8 seconds" | on / off | same |
+| `filter_beep` | Filter Keys | `FILTERKEYS` | `FKF_CLICKON` | 0x00000040 | 0x0032 | 0x0033 | toggle | on / off | same |
+| `toggle_keys` | Toggle Keys | `TOGGLEKEYS` | `TKF_TOGGLEKEYSON` | 0x00000001 | 0x0034 | 0x0035 | toggle | on / off | `api/winuser/ns-winuser-togglekeys` |
+| `toggle_shortcut` | Toggle Keys | `TOGGLEKEYS` | `TKF_HOTKEYACTIVE` | 0x00000004 | 0x0034 | 0x0035 | toggle, "Hold Num Lock for 5 seconds" (see Conflict 1) | on / off | same, and `winauto/built-in-accessibility-features` |
+| `mouse_keys` | Mouse Keys | `MOUSEKEYS` | `MKF_MOUSEKEYSON` | 0x00000001 | 0x0036 | 0x0037 | toggle | on / off | `api/winuser/ns-winuser-mousekeys` |
+| `mouse_shortcut` | Mouse Keys | `MOUSEKEYS` | `MKF_HOTKEYACTIVE` | 0x00000004 | 0x0036 | 0x0037 | toggle, "Left Alt + left Shift + Num Lock" | on / off | same |
+| `mouse_speed` | Mouse Keys | `MOUSEKEYS` | `iMaxSpeed` | field | 0x0036 | 0x0037 | slider, raw number | 10 to 360, step 10 | same (range qualified "Windows NT/2000", see Conflict 2) |
+| `mouse_acceleration` | Mouse Keys | `MOUSEKEYS` | `iTimeToMaxSpeed` | field | 0x0036 | 0x0037 | slider, shown in seconds with one decimal | 1000 to 5000 ms, step 100 | same |
+| `mouse_modifiers` | Mouse Keys | `MOUSEKEYS` | `MKF_MODIFIERS` | 0x00000040 | 0x0036 | 0x0037 | toggle, Ctrl to speed up, Shift to slow down | on / off | same (qualified, see Conflict 2) |
+| `mouse_numlock` | Mouse Keys | `MOUSEKEYS` | `MKF_REPLACENUMBERS` | 0x00000080 | 0x0036 | 0x0037 | two choices: Num Lock on (bit set) or off (bit clear) | on / off | same (qualified, see Conflict 2) |
+| `keyboard_cues` | Keyboard and notifications | `BOOL` | value | none | 0x100A | 0x100B | toggle, underline access keys | on / off | `api/winuser/nf-winuser-systemparametersinfow` |
+| `notification_time` | Keyboard and notifications | `ULONG`, seconds | value | none | 0x2016 | 0x2017 | dropdown | 5, 7, 15, 30, 60, 300 s (see Conflict 3) | same |
+
+The same two codes as `keyboard_cues` are listed as `SPI_[GS]ETMENUUNDERLINES`
+in the UI effects table of the same page. Visual effects leaves them out and
+links here.
+
+Structure sizes, from the windows-sys 0.59 field lists (all members are
+32 bits): `STICKYKEYS` 8 bytes, `FILTERKEYS` 24, `TOGGLEKEYS` 8, `MOUSEKEYS` 28.
+A test pins each.
+
+**No default.** Learn documents no default for any of the 18 settings: not on
+the four structure pages, the `SystemParametersInfoW` page, the built-in
+features page or the games page. So no row has a "Windows default" item, and
+the `...` menu of a row holds only **Restore original**, shown once a snapshot
+exists. The values seen on the development PC (OBSERVED, see the Evidence table)
+look like those of a fresh account (FOLKLORE) and are observations only.
+
+### Ranges
+
+Checked on the page and again in the engine before any write:
+
+- `mouse_speed`: 10 to 360. `mouse_acceleration`: 1000 to 5000.
+- `notification_time`: at least 1, and one of 5, 7, 15, 30, 60 or 300.
+- A value of the wrong kind (a number for a toggle, a flag for a number) is
+  refused.
+
+A live value outside a range, or off the slider's steps, is shown as it is and
+kept until the user moves the slider. It is never validated unless changed. A
+restore writes the stored original with the kind check only, not the range.
+
+### Readback: ignored and preserved bits
+
+After each SET, the structure is read again.
+
+- Each touched row must read back as written, else that row is a mismatch.
+- Every other bit and field is compared with what was written. A difference is
+  "Windows changed other options" for that structure, and nothing more is
+  written to it. The report names any untouched row that changed, with its
+  before and after values. Such a row has no snapshot.
+- `cbSize` is not compared.
+
+State bits that Windows changes by itself are ignored on readback:
+
+| Structure | Ignored | Mask |
+| --- | --- | --- |
+| `STICKYKEYS` | the twelve Shift, Ctrl and Alt latched and locked bits (0x3F000000 and 0x003F0000; DOCUMENTED as ignored on SET), the four Windows key latched and locked bits (0xC0000000 and 0x00C00000; see Conflict 4) and `SKF_AVAILABLE` 0x00000002 | 0xFFFF0002 |
+| `FILTERKEYS` | `FKF_AVAILABLE` 0x00000002 | 0x00000002 |
+| `TOGGLEKEYS` | `TKF_AVAILABLE` 0x00000002 | 0x00000002 |
+| `MOUSEKEYS` | `MKF_LEFTBUTTONDOWN`, `MKF_RIGHTBUTTONDOWN`, `MKF_LEFTBUTTONSEL`, `MKF_RIGHTBUTTONSEL` and `MKF_MOUSEMODE` (DOCUMENTED as ignored on SET), and `MKF_AVAILABLE` 0x00000002 | 0xB3000002 |
+
+Bits and fields preserved (written back as read, and compared):
+
+- `STICKYKEYS`: `SKF_CONFIRMHOTKEY` 0x8, `SKF_HOTKEYSOUND` 0x10, `SKF_INDICATOR`
+  0x20 and the undefined bits 0x0000FE00.
+- `FILTERKEYS`: `FKF_CONFIRMHOTKEY` 0x8, `FKF_HOTKEYSOUND` 0x10, `FKF_INDICATOR`
+  0x20, the undefined bits 0xFFFFFF80, and the timings `iWaitMSec`,
+  `iDelayMSec`, `iRepeatMSec` and `iBounceMSec`.
+- `TOGGLEKEYS`: `TKF_CONFIRMHOTKEY` 0x8, `TKF_HOTKEYSOUND` 0x10, `TKF_INDICATOR`
+  0x20, the undefined bits 0xFFFFFFC0 and the row bits the job did not touch.
+- `MOUSEKEYS`: `MKF_CONFIRMHOTKEY` 0x8, `MKF_HOTKEYSOUND` 0x10, `MKF_INDICATOR`
+  0x20, the undefined bits 0x4CFFFF00, and `iCtrlSpeed`, `dwReserved1` and
+  `dwReserved2`.
+- In each structure, the bits and fields of rows the job did not touch.
+
+The Filter Keys timings are kept exactly as they are. Learn says BounceKeys on
+(`iBounceMSec` non-zero) needs the other three at zero, and BounceKeys off needs
+all three non-zero (DOCUMENTED), and does not say what a SET does with another
+combination. Writing the timings back as read never creates one.
+
+For `keyboard_cues`, when the readback differs WinTune reads `SPI_GETUIEFFECTS`.
+If that reads off, the failure is "held by UI effects" (Windows may keep this off
+while UI effects is off on the Visual effects page) and the snapshot is kept. If
+that read itself fails, WinTune cannot tell the two apart: the failure is
+"unverified" and the snapshot is kept.
+
+### Filter Keys
+
+Turning `filter_keys` on asks first, at Apply, because the keyboard may then
+ignore brief or repeated keystrokes. The dialog names the timings read by the
+last scan: with `iBounceMSec` 0, how long a key must be held and the repeat
+delay and rate, leaving out any timing that is 0; with `iBounceMSec` non-zero,
+the bounce time. With all of them 0, only the generic line is shown. It says how
+to turn Filter Keys off: on the page, or by holding right Shift for 8 seconds if
+that shortcut is on; when `filter_shortcut` is off (pending, else live), it says
+to turn Filter Keys off here or in Settings. Cancel writes nothing. A restore
+that turns Filter Keys back on adds the same warning. When `filter_keys` is on
+and `filter_shortcut` is pending off, that row shows a note.
+
+### Presets
+
+**Turn off all shortcuts** only fills pending choices; nothing is written until
+Apply. It sets `sticky_shortcut`, `filter_shortcut`, `toggle_shortcut` and
+`mouse_shortcut` to off. The features themselves stay as they are. A row shown
+off gets no pending value (a pending "on" over a live off is cleared), and a
+row locked by a failed scan is skipped. It does not touch the
+`*_CONFIRMHOTKEY` bits: with the hot key off, the prompt cannot appear. Learn's
+games sample clears `*_HOTKEYACTIVE` together with `*_CONFIRMHOTKEY`
+(DOCUMENTED); that advice is for games that change settings behind the user's
+back, and WinTune changes them on the user's request.
+
+### Restore
+
+**Restore original** (a row, or History) asks first, then runs the account
+check and, for each stored id, an unknown id, a missing snapshot or a stored
+value of the wrong kind is reported while the others are restored. The ids are
+grouped by structure and each structure is written by the same read-modify-write
+with the stored originals, so restoring one row leaves the other rows of its
+structure as they are now, not as they were when the snapshot was taken. Each
+write is read back and the snapshot is dropped only on a match. A restore writes
+no `.reg`.
+
+### The store
+
+Before the first change to a setting, its value is saved in
+`accessibility-keys-backups.json` (in `%ProgramData%\Wintune`, per user then
+setting id, as `{ timestamp, value: { kind, data } }`, where `kind` is `Flag`
+with a boolean or `Number` with an integer). For example
+`{"users":{"U":{"sticky_shortcut":{"timestamp":"…","value":{"kind":"Flag","data":true}}}}}`.
+If the file cannot be read, Apply and Restore are blocked. If saving it or the
+`.reg` fails, nothing is applied. A setting id this version does not know is
+listed in History by its raw id, and its restore is reported as an unknown
+setting.
+
+### The `.reg` net
+
+Each Apply first writes `reg-backups\<stamp>-accessibility-keys.reg`: the values
+directly in these six keys, as single values, with no other subkey and never a
+key or value delete line.
+
+- `HKCU\Control Panel\Accessibility`
+- `HKCU\Control Panel\Accessibility\StickyKeys`
+- `HKCU\Control Panel\Accessibility\Keyboard Response`
+- `HKCU\Control Panel\Accessibility\ToggleKeys`
+- `HKCU\Control Panel\Accessibility\MouseKeys`
+- `HKCU\Control Panel\Desktop`
+
+It is a last-resort net, and **WinTune never imports it**. Importing it by hand
+writes the registry without `SystemParametersInfoW`, so running programs are not
+told. It also reverts everything else in those keys: `UserPreferencesMask` in
+`HKCU\Control Panel\Desktop` holds bits that Visual effects and Mouse & keyboard
+own, and the Filter Keys timings sit in `Keyboard Response`. Use **Restore
+original** in History instead. A restore writes no `.reg`.
+
+### Evidence
+
+| Claim | Status | Source |
+| --- | --- | --- |
+| The four structures are read and written with `SystemParametersInfoW`, a pointer to the structure in `pvParam` and `uiParam` = its size; for a GET the caller sets `cbSize`; a SET needs all members | DOCUMENTED | *SystemParametersInfoW function* (`api/winuser/nf-winuser-systemparametersinfow`) and the four structure pages |
+| The sizes are 8, 24, 8 and 28 bytes (all members `u32`) | OBSERVED | windows-sys 0.59 field lists; a test pins them |
+| The SPI codes and every flag value of the table match windows-sys 0.59 | OBSERVED | `UI/Accessibility` (`SKF_*` and the four structures, feature `Win32_UI_Accessibility`) and `UI/WindowsAndMessaging` (`FKF_*`, `MKF_*`, `TKF_*`, `SPI_*`, `SPIF_*`) |
+| The twelve Shift, Ctrl and Alt latched and locked bits are ignored by `SPI_SETSTICKYKEYS` | DOCUMENTED | `api/winuser/ns-winuser-stickykeys` |
+| The five `MKF_*` state bits are ignored by `SPI_SETMOUSEKEYS` | DOCUMENTED | `api/winuser/ns-winuser-mousekeys` |
+| `SKF_CONFIRMHOTKEY`, `SKF_INDICATOR`, the `FKF_*`, `TKF_*` and `MKF_*` equivalents, `MKF_MODIFIERS`, `MKF_REPLACENUMBERS` and the `MKF_*` state bits are qualified "Windows 95/98, Windows 2000" (`TKF_INDICATOR`: "not implemented") | DOCUMENTED | The four structure pages. What they do on current Windows is FOLKLORE |
+| Filter Keys timings: at most 20,000 ms; BounceKeys on needs the other three at 0; off needs all three non-zero | DOCUMENTED | `api/winuser/ns-winuser-filterkeys` |
+| `iMaxSpeed` valid values 10 to 360, no unit | DOCUMENTED | `api/winuser/ns-winuser-mousekeys`, qualified "Windows NT/2000" |
+| `iTimeToMaxSpeed` is in milliseconds, valid values 1000 to 5000 | DOCUMENTED | Same page, no qualifier |
+| `iCtrlSpeed` is a multiplier, ignored if `MKF_MODIFIERS` is not set, no range; `dwReserved1` and `dwReserved2` must be zero | DOCUMENTED | Same page |
+| `SPI_GETKEYBOARDCUES` and `SPI_SETKEYBOARDCUES`: a `BOOL`, TRUE when access keys are always underlined | DOCUMENTED | `SystemParametersInfoW` page, input parameters table |
+| `SPI_SETUIEFFECTS` FALSE disables all UI effects, and its list includes menu underlines | DOCUMENTED | Same page, UI effects table |
+| Whether UI effects off keeps keyboard cues off | FOLKLORE | Why a differing readback reads `SPI_GETUIEFFECTS`; checklist item 7 |
+| `SPI_GETMESSAGEDURATION` and `SPI_SETMESSAGEDURATION`: notification pop-ups, in seconds, a `ULONG` | DOCUMENTED | `SystemParametersInfoW` page, accessibility parameters table. Learn documents no range and no default |
+| The six dropdown entries are the Settings app's choices | FOLKLORE | Checklist item 8 |
+| Hot keys: Filter Keys right Shift 8 seconds, Mouse Keys left Alt + left Shift + Num Lock, Sticky Keys Shift five times, Toggle Keys Num Lock | DOCUMENTED | `winauto/built-in-accessibility-features` and the structure pages (Conflict 1 for the time) |
+| `SPIF_UPDATEINIFILE` writes the value to the user profile; `SPIF_SENDCHANGE` broadcasts `WM_SETTINGCHANGE` | DOCUMENTED | `SystemParametersInfoW` page |
+| When the Sticky Keys shortcut triggers, Windows presents a warning dialog by default; a shortcut turned off with `SystemParametersInfo` stays off after the program exits | DOCUMENTED | `dxtecharts/disabling-shortcut-keys-in-games` |
+| Which registry values hold the data: `HKCU\Control Panel\Accessibility` (`MessageDuration`, subkeys `StickyKeys`, `Keyboard Response`, `ToggleKeys`, `MouseKeys`); keyboard cues in `HKCU\Control Panel\Desktop\UserPreferencesMask` | FOLKLORE | Not on Learn. Read only on the development PC (OBSERVED): `MessageDuration` 5, `StickyKeys` `Flags` 510, `Keyboard Response` `Flags` 126 with 1000, 1000, 500 and `BounceTime` 0, `ToggleKeys` `Flags` 62, `MouseKeys` `Flags` 62 with `MaximumSpeed` 80 and `TimeToMaximumSpeed` 3000 |
+| A GET on the development PC (OBSERVED): `STICKYKEYS` 0x000001FE; `FILTERKEYS` 0x0000007E, wait 1000, delay 1000, repeat 500, bounce 0; `TOGGLEKEYS` 0x0000003E; `MOUSEKEYS` 0x1000003E, max speed 80, time to max 3000, Ctrl speed 0; keyboard cues 0; message duration 5; UI effects 1 | OBSERVED | Read only, `uiParam` = size. A GET returns state bits (here `MKF_LEFTBUTTONSEL`), so the readback ignores them; `iCtrlSpeed` can be 0 while `MKF_MODIFIERS` is off |
+| The calls are per user; a WinTune running as another account would change that account | FOLKLORE | As in the other SPI modules. The account check guards it |
+| Windows keeps the values of an Apply after sign-out | FOLKLORE | Checklist item 6 |
+
+**Conflict 1 (`toggle_shortcut`).** The `TOGGLEKEYS` page says "holding down the
+NUM LOCK key for eight seconds"; Learn's built-in features page says five
+seconds (both DOCUMENTED). The page's text follows the second. Checklist item 9
+times it on a real PC.
+
+**Conflict 2 (`mouse_modifiers`, `mouse_numlock`, `mouse_speed`).** WinTune
+treats the "Windows 95/98, Windows 2000" qualifier on the `*_CONFIRMHOTKEY` and
+`*_INDICATOR` bits as making them FOLKLORE on current Windows, and does not show
+them. Learn puts the same qualifier on `MKF_MODIFIERS` and `MKF_REPLACENUMBERS`,
+and "Windows NT/2000" on the `iMaxSpeed` range. Both rows ship, and the range is
+used, because it is the only one Learn gives. Checklist items 10 and 11 check
+them on current Windows.
+
+**Conflict 3 (`notification_time`).** Learn documents the unit (seconds) and no
+range. The lower bound 1 is kept; the upper bound and the six entries come from
+the Settings app's choices, which are FOLKLORE. Checklist item 8 compares them
+with Settings.
+
+**Conflict 4 (Windows key bits).** The Windows key latched and locked bits of
+`STICKYKEYS` are documented as state bits but are not in Learn's list of flags
+ignored on a SET. WinTune ignores them on readback anyway, since they change with
+key presses and a comparison would report noise. Checklist item 12 records them
+before and after.
+
+### Not handled here
+
+- Filter Keys timings: kept as they are, never shown.
+- High contrast, SoundSentry, AccessTimeout, ShowSounds, Narrator and Magnifier.
+- Caret width and the focus border (Visual effects); ClickLock and pointer Sonar
+  (Mouse & keyboard).
+- The `*_CONFIRMHOTKEY` and `*_INDICATOR` bits, and the `*_HOTKEYSOUND` bits
+  (the siren when a shortcut toggles a feature): preserved, not shown.
+- `iCtrlSpeed`: no documented range. Preserved, not shown.
+- A listener for changes made by a hot key or in Settings while WinTune is open:
+  they show at the next scan.
+
+#### Pre-merge checklist (Accessibility keys)
+
+Not run by the developer: the engine is covered by tests with a fake backend and
+the `.reg` by tests in a registry sandbox, and no test calls a real SET.
+Nothing was changed through WinTune and then looked at in Settings or Registry
+Editor. The owner runs this before merging, on a real PC, and records each
+result next to its item. Note the starting values first (or use History's
+**Restore all** at the end).
+
+- [ ] 1. "Turn off all shortcuts", Apply; press Shift five times: no Sticky Keys
+  prompt. Hold right Shift 8 seconds: no Filter Keys prompt. Result: ______
+- [ ] 2. Settings > Accessibility > Keyboard shows the same states as the page
+  for each feature and shortcut, after an Apply. Result: ______
+- [ ] 3. Turn Filter Keys on: the confirmation names this machine's timings;
+  Apply; brief key presses are ignored as described; turn it off on the page,
+  Apply. Then once with the shortcut on, turn it off with right Shift for 8
+  seconds. Result: ______
+- [ ] 4. Mouse Keys on, speed 10 then 360, acceleration 1.0 s then 5.0 s: the
+  keypad pointer is clearly slower and faster. Result: ______
+- [ ] 5. Change three rows in two sections, Apply; History, Saved originals,
+  Accessibility keys, Restore all: the page and Settings show the originals; the
+  group is empty. Result: ______
+- [ ] 6. Change two rows, Apply, sign out and in: WinTune and Settings still show
+  them. Restore them. Result: ______
+- [ ] 7. Turn UI effects off on the Visual effects page. Before any write here,
+  record what this page shows for "Underline access keys" and what Settings
+  shows for it; turn UI effects back on and compare (ruling R1: a masked off
+  read while UI effects is off would make the snapshot wrong). Then, with UI
+  effects off again, turn keyboard cues on here: record whether the readback
+  holds (no failure) or reports "held by UI effects". Restore both.
+  Result: ______
+- [ ] 8. `notification_time` 30 s, Apply: Settings > Accessibility > Visual
+  effects > "Dismiss notifications after this amount of time" shows 30 seconds,
+  and its list matches the six entries. Result: ______
+- [ ] 9. Toggle Keys shortcut on: holding Num Lock turns Toggle Keys on after 5
+  or after 8 seconds (Conflict 1); record which. Result: ______
+- [ ] 10. `mouse_modifiers` on: Ctrl speeds the keypad pointer, Shift slows it;
+  `mouse_numlock` Num Lock on or off swaps the Num Lock state that moves the
+  pointer (Conflict 2, qualified bits). Result: ______
+- [ ] 11. With `iCtrlSpeed` 0 (as OBSERVED here), turn `mouse_modifiers` on:
+  record what Ctrl does. Result: ______
+- [ ] 12. Read the four structures before and after an Apply of each section
+  (`STICKYKEYS` including the Windows key bits, the `*_CONFIRMHOTKEY`,
+  `*_HOTKEYSOUND` and `*_INDICATOR` bits, the Filter Keys timings,
+  `iCtrlSpeed`): only the touched bits changed; no "Windows changed other
+  options" appeared. Result: ______
+- [ ] 13. Open the `.reg` of an Apply: it holds the direct values of the six
+  keys above, no other subkey and no delete line. Result: ______
+
+Record anything that differs, with the step and the Windows version, before
+merging.
+
 ## Sources
 
 - Microsoft Learn, *SystemParametersInfoW function* and *SystemParametersInfoA
@@ -1408,6 +1764,12 @@ merging.
   letters and limits, the broadcast and the Settings URI. Where the overrides
   are stored, the `short_time` limit, how to remove an override and what a
   regional format change does to them are not documented there.
+- Microsoft Learn, *SystemParametersInfoW function*, *STICKYKEYS*,
+  *FILTERKEYS*, *TOGGLEKEYS* and *MOUSEKEYS structures*, *Built-in
+  accessibility features* and *Disabling Shortcut Keys in Games*: the actions,
+  the flag bits and which are ignored on a SET, the ranges, the hot keys and
+  the sizes. Where the values live, any default, the notification range and what
+  the qualified bits do on current Windows are not documented there.
 - Microsoft Learn, *Environment Variables*, *Changing Environment Variables*,
   *Win32_Environment class*, *WM_SETTINGCHANGE message*, *Registry value types*,
   *setx* and *Command-line string limitation*: where the variables live, the

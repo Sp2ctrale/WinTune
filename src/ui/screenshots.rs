@@ -198,6 +198,8 @@ enum Extra {
     Plain,
     /// Region formats: a "Custom…" field open with a value typed in.
     CustomRow,
+    /// Accessibility keys: the Filter Keys confirmation open.
+    FilterKeysConfirm,
     /// A toast showing.
     Toast,
     /// A confirmation dialog open (History's "Restore all" of associations).
@@ -267,6 +269,14 @@ fn scenarios() -> Vec<Shot> {
             Extra::CustomRow,
         ),
         shot(
+            ActiveTab::AccessibilityKeys,
+            "en-light-filter-keys-confirm",
+            light,
+            "en",
+            WINDOW_SIZE,
+            Extra::FilterKeysConfirm,
+        ),
+        shot(
             ActiveTab::Home,
             "en-light-toast",
             light,
@@ -306,6 +316,8 @@ fn busy(app: &WinTuneApp) -> bool {
         || app.ve_scan_job.is_some()
         || app.rf_scan_needed
         || app.rf_scan_job.is_some()
+        || app.ak_scan_needed
+        || app.ak_scan_job.is_some()
 }
 
 /// Icon names of the fixture (one per rule, plus a few for the Icons page).
@@ -327,6 +339,7 @@ fn program(fx: &TempIcons, name: &str, args: &str) -> String {
 /// history) get their data through the app's own apply jobs, run by a
 /// headless app. Returns the config those jobs left (rules, menu entries).
 fn seed(fx: &TempIcons) -> AppConfig {
+    use crate::accessibility_keys::{AkId, AkValue};
     use crate::context_menu::{MenuEntry, Place, ProgramChoice};
     use crate::mouse_keyboard::{SettingId, SettingValue as MkValue, Wanted};
     use crate::region_formats::RegionId;
@@ -561,6 +574,14 @@ fn seed(fx: &TempIcons) -> AppConfig {
     app.start_rf_apply(&ctx);
     run_until_idle(&mut app, &ctx);
 
+    // Accessibility keys: one shortcut turned off, so there is a snapshot
+    // and a History row.
+    app.request_ak_scan();
+    run_until_ak_scanned(&mut app, &ctx);
+    app.set_ak_wanted(AkId::StickyShortcut, AkValue::Flag(false));
+    app.start_ak_apply(&ctx);
+    run_until_idle(&mut app, &ctx);
+
     assert!(
         app.history.len() >= 8,
         "History has {} entries: {}",
@@ -584,6 +605,7 @@ fn startup_id(app: &WinTuneApp, name: &str) -> String {
 /// Changes not applied yet, on the booted app: what a user would have
 /// pending while browsing. Needs the startup scans done.
 fn add_pending_changes(app: &mut WinTuneApp) {
+    use crate::accessibility_keys::{AkId, AkValue};
     use crate::mouse_keyboard::{SettingId, SettingValue as MkValue, Wanted};
     use crate::region_formats::RegionId;
     use crate::visual_effects::{EffectId, SettingValue as VeValue};
@@ -609,6 +631,7 @@ fn add_pending_changes(app: &mut WinTuneApp) {
     app.set_mk_wanted(SettingId::KeyRepeatDelay, Wanted::Value(MkValue::Number(0)));
     app.set_ve_wanted(EffectId::TooltipFade, VeValue::Flag(false));
     app.set_rf_wanted(RegionId::ShortTime, "H:mm".into());
+    app.set_ak_wanted(AkId::ToggleShortcut, AkValue::Flag(false));
 }
 
 #[derive(Default)]
@@ -756,9 +779,11 @@ impl Driver {
     /// Language, theme, size and page of `shot`, through the app's own
     /// paths; the extras of the previous shot are taken away first.
     fn setup(&mut self, ctx: &egui::Context, shot: &Shot) {
+        use crate::accessibility_keys::{AkId, AkValue};
         use crate::region_formats::RegionId;
         let app = &mut self.app;
         app.pending_confirm = None;
+        app.ak_pending.remove(&AkId::FilterKeys);
         app.toasts = kit::Toasts::default();
         app.rf_custom_open.remove(&RegionId::LongDate);
         app.rf_pending.remove(&RegionId::LongDate);
@@ -775,6 +800,13 @@ impl Driver {
                 app.set_rf_wanted(RegionId::LongDate, "ddd d MMM yyyy".into());
                 // Searched for, so the row is in view above the action bar.
                 app.rf_search = "Long date".into();
+            }
+            Extra::FilterKeysConfirm => {
+                app.set_ak_wanted(AkId::FilterKeys, AkValue::Flag(true));
+                app.start_ak_apply(ctx);
+                if app.pending_confirm.is_none() {
+                    self.note(format!("{}: no confirmation opened", shot.file));
+                }
             }
             Extra::Toast => {
                 let report = OperationReport {
@@ -846,6 +878,29 @@ fn shots_dir() -> PathBuf {
         }
     }
     dir
+}
+
+/// P19: the four plain variants of the page, and apart from them the one
+/// Filter Keys confirmation shot (a plain `accessibility-keys-*` prefix
+/// count would give five).
+#[test]
+fn the_scenarios_include_the_filter_keys_confirm() {
+    let shots = scenarios();
+    let plain = shots
+        .iter()
+        .filter(|s| s.page == ActiveTab::AccessibilityKeys && s.extra == Extra::Plain)
+        .count();
+    assert_eq!(plain, 4);
+    let confirm: Vec<&Shot> = shots
+        .iter()
+        .filter(|s| {
+            s.file
+                .ends_with("-accessibility-keys-en-light-filter-keys-confirm.png")
+        })
+        .collect();
+    assert_eq!(confirm.len(), 1, "{confirm:?}");
+    assert_eq!(confirm[0].extra, Extra::FilterKeysConfirm);
+    assert_eq!(confirm[0].page, ActiveTab::AccessibilityKeys);
 }
 
 /// Captures every page (see the module doc). Opens a real window for about

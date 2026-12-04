@@ -1900,7 +1900,7 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
     <value>Tapez ici pour tester la répétition</value>
   </data>
   <data name="mk.filter_keys" xml:space="preserve">
-    <value>Les touches filtres sont activées : Windows peut utiliser ses propres réglages de répétition. Désactivez-les dans Paramètres &gt; Accessibilité &gt; Clavier.</value>
+    <value>Les touches filtres sont activées : Windows peut utiliser ses propres réglages de répétition.</value>
   </data>
   <data name="mk.up_to_date" xml:space="preserve">
     <value>Tous les changements sont appliqués</value>
@@ -2996,6 +2996,18 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   </data>
   <data name="ak.restore_many" xml:space="preserve">
     <value>{0} paramètres</value>
+  </data>
+  <data name="ak.original_desc" xml:space="preserve">
+    <value>Valeur d'origine : {0}, enregistrée le {1}</value>
+  </data>
+  <data name="home.accessibility_keys_status" xml:space="preserve">
+    <value>{0} paramètres d'accessibilité modifiés par WinTune</value>
+  </data>
+  <data name="home.accessibility_keys_status_one" xml:space="preserve">
+    <value>{0} paramètre d'accessibilité modifié par WinTune</value>
+  </data>
+  <data name="mk.open_accessibility_keys" xml:space="preserve">
+    <value>Ouvrir Touches d'accessibilité</value>
   </data>
   <data name="nav.accessibility_keys" xml:space="preserve">
     <value>Touches d'accessibilité</value>

@@ -3471,6 +3471,46 @@ mod tests {
         app
     }
 
+    /// A regression pin (Review Focus 5, ruling R8): `poll_job` already
+    /// calls `request_mk_scan()` after every job, so Accessibility keys code
+    /// cannot make this fail. It guards that finish block against a later
+    /// change: Filter Keys turned on here must show on Mouse & keyboard.
+    #[test]
+    fn an_accessibility_keys_job_rescans_mouse_keyboard() {
+        use crate::accessibility_keys::AkId::FilterKeys;
+        use crate::accessibility_keys::AkValue::Flag;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_mk_app(&fx, &ctx);
+        assert!(!app.mk_scan.as_ref().unwrap().filter_keys_on);
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, &ctx);
+
+        app.set_ak_wanted(FilterKeys, Flag(true));
+        app.start_ak_apply(&ctx);
+        assert!(app.pending_confirm.is_some(), "asks first");
+        fx.fake_input().set_filter_keys(true);
+        app.resolve_confirm(&ctx, true);
+        run_until_idle(&mut app, &ctx);
+        // The scan may already have finished by the time the job is seen
+        // done; the Filter Keys it read says it ran after the job.
+        assert!(
+            app.mk_scan_needed
+                || app.mk_scan_job.is_some()
+                || app.mk_scan.as_ref().is_some_and(|s| s.filter_keys_on)
+        );
+
+        run_until_mk_scanned(&mut app, &ctx);
+        app.active_tab = super::super::ActiveTab::MouseKeyboard;
+        frame(&mut app, &ctx, tall_input(vec![]));
+        let out = frame(&mut app, &ctx, tall_input(vec![]));
+        assert!(
+            drawn_texts(&out).contains(&app.tr.t("mk.filter_keys")),
+            "{:?}",
+            drawn_texts(&out)
+        );
+    }
+
     #[test]
     fn an_accessibility_apply_writes_logs_and_clears_pending() {
         use crate::accessibility_keys::AkId::StickyShortcut;

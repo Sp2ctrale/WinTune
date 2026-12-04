@@ -85,6 +85,7 @@ impl WinTuneApp {
             self.reload_mk_store();
             self.reload_ve_store();
             self.reload_rf_store();
+            self.reload_ak_store();
         }
         if page == ActiveTab::Associations && self.active_tab != page {
             self.request_status_refresh();
@@ -2214,6 +2215,15 @@ mod tests {
             },
         );
         rf_entry.time = "2000-01-06 00:00:00".into();
+        let mut ak_entry = crate::history::HistoryEntry::from_report(
+            "Accessibility keys",
+            "Apply",
+            &crate::associations::OperationReport {
+                succeeded: vec!["sticky_shortcut".into()],
+                ..Default::default()
+            },
+        );
+        ak_entry.time = "2000-01-07 00:00:00".into();
         app.history = vec![
             entry,
             menu_entry,
@@ -2222,6 +2232,7 @@ mod tests {
             mk_entry,
             ve_entry,
             rf_entry,
+            ak_entry,
         ];
         app.open_page(ActiveTab::History);
         // A changed mouse setting's original (`open_page` reloaded the
@@ -2258,6 +2269,13 @@ mod tests {
                 value: "M/d/yyyy".into(),
                 locale: "en-US".into(),
             },
+        );
+        // An accessibility setting's original.
+        app.ak_store.record_first(
+            "TEST\\user",
+            "sticky_shortcut",
+            "2026-01-02 03:04:08",
+            crate::accessibility_keys::AkValue::Flag(true),
         );
         // Same for an environment variable's original.
         app.env_store
@@ -2457,6 +2475,32 @@ mod tests {
         );
         assert!(texts.contains(&desc), "{desc:?} not drawn on History");
 
+        // The Accessibility keys operation and original.
+        let module = app.tr.t("history.module.accessibility_keys");
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("2000-01-07") && t.contains(&module)),
+            "no Accessibility keys operation: {texts:?}"
+        );
+        let title = crate::i18n::messages::ak_title(
+            app.tr,
+            crate::accessibility_keys::AkId::StickyShortcut,
+        );
+        assert!(
+            all_groups.contains(&title),
+            "{title:?} (saved original) not drawn"
+        );
+        let original = crate::i18n::messages::ak_value(
+            app.tr,
+            Some(crate::accessibility_keys::AkId::StickyShortcut),
+            &crate::accessibility_keys::AkValue::Flag(true),
+        );
+        let desc = app
+            .tr
+            .t_args("ak.original_desc", &[&original, &"2026-01-02 03:04:08"]);
+        assert!(texts.contains(&desc), "{desc:?} not drawn on History");
+
         // Home: the Startup apps tile, with the counts of the last scan.
         app.active_tab = ActiveTab::Home;
         let mut home = Vec::new();
@@ -2485,6 +2529,8 @@ mod tests {
             app.tr.t_args("home.visual_effects_status_one", &[&1]),
             app.tr.t("nav.region_formats"),
             app.tr.t_args("home.region_formats_status_one", &[&1]),
+            app.tr.t("nav.accessibility_keys"),
+            app.tr.t_args("home.accessibility_keys_status_one", &[&1]),
         ] {
             assert!(
                 home.contains(&drawn),

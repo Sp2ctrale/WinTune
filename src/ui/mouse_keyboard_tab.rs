@@ -226,6 +226,7 @@ impl WinTuneApp {
         let mut key_test = std::mem::take(&mut self.mk_key_test);
         let mut actions = Vec::new();
         let mut target_clicked = false;
+        let mut open_accessibility = false;
         let mut shown = 0;
         for section in Section::ALL {
             let ids: Vec<SettingId> = SettingId::ALL
@@ -239,7 +240,10 @@ impl WinTuneApp {
             shown += ids.len();
             kit::section(ui, &messages::mk_section(tr, section), |ui| {
                 if section == Section::Keyboard && filter_keys {
-                    kit::banner(ui, kit::BannerKind::Info, &tr.t("mk.filter_keys"), None);
+                    let action = tr.t("mk.open_accessibility_keys");
+                    let note = tr.t("mk.filter_keys");
+                    open_accessibility |=
+                        kit::banner(ui, kit::BannerKind::Info, &note, Some(&action));
                 }
                 for id in ids {
                     if let Some(action) = self.mk_row(ui, id) {
@@ -276,6 +280,9 @@ impl WinTuneApp {
                 RowAction::Set(wanted) => self.set_mk_wanted(id, wanted),
                 RowAction::Restore => self.request_restore_mouse_keyboard(vec![id.key().into()]),
             }
+        }
+        if open_accessibility {
+            self.open_page(ActiveTab::AccessibilityKeys);
         }
     }
 
@@ -826,6 +833,24 @@ mod tests {
         let keyboard = text_center(&out, &app.tr.t("mk.section.keyboard")).unwrap();
         let delay = text_center(&out, &title(&app, KeyRepeatDelay)).unwrap();
         assert!(keyboard.y < at.y && at.y < delay.y, "first in Keyboard");
+    }
+
+    #[test]
+    fn the_filter_keys_note_opens_accessibility_keys() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = page_app(&fx, &ctx);
+        fx.fake_input().set_filter_keys(true);
+        rescan(&mut app, &ctx);
+        let note = app.tr.t("mk.filter_keys");
+        assert!(!note.contains("Settings"), "{note}");
+        assert!(texts(&mut app, &ctx).contains(&note));
+        assert!(!app.ak_scan_needed);
+
+        let action = app.tr.t("mk.open_accessibility_keys");
+        click_text(&mut app, &ctx, &action);
+        assert_eq!(app.active_tab, ActiveTab::AccessibilityKeys);
+        assert!(app.ak_scan_needed);
     }
 
     #[test]

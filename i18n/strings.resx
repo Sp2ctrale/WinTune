@@ -1901,7 +1901,7 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>Type here to test key repeat</value>
   </data>
   <data name="mk.filter_keys" xml:space="preserve">
-    <value>Filter Keys is on, so Windows may use its own repeat settings. Turn it off in Settings &gt; Accessibility &gt; Keyboard.</value>
+    <value>Filter Keys is on, so Windows may use its own repeat settings.</value>
   </data>
   <data name="mk.up_to_date" xml:space="preserve">
     <value>All changes applied</value>
@@ -2997,6 +2997,18 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   </data>
   <data name="ak.restore_many" xml:space="preserve">
     <value>{0} settings</value>
+  </data>
+  <data name="ak.original_desc" xml:space="preserve">
+    <value>Original: {0}, saved on {1}</value>
+  </data>
+  <data name="home.accessibility_keys_status" xml:space="preserve">
+    <value>{0} accessibility settings changed by WinTune</value>
+  </data>
+  <data name="home.accessibility_keys_status_one" xml:space="preserve">
+    <value>{0} accessibility setting changed by WinTune</value>
+  </data>
+  <data name="mk.open_accessibility_keys" xml:space="preserve">
+    <value>Open Accessibility keys</value>
   </data>
   <data name="nav.accessibility_keys" xml:space="preserve">
     <value>Accessibility keys</value>

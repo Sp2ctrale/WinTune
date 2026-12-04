@@ -2020,6 +2020,8 @@ mod tests {
                 repeat: 500,
                 bounce: 0,
             });
+            // A notification time off the list: the "Current" entry.
+            fake.put(BlockValue::Duration(10));
             app.request_ak_scan();
             run_until_ak_scanned(&mut app, &ctx);
             app.ak_store
@@ -2102,6 +2104,10 @@ mod tests {
                 tr.t("ak.preset.shortcuts_off"),
                 tr.t("ak.preset.shortcuts_off_hover"),
                 tr.t("ak.pill.not_applied"),
+                tr.t_args(
+                    "ak.current",
+                    &[&tr.t_args("ak.value.seconds_short", &[&10])],
+                ),
                 tr.t("ak.note.filter_shortcut_off"),
                 tr.t("ak.search"),
                 tr.t("ak.scanning"),

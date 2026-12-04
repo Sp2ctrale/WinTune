@@ -1,5 +1,7 @@
 //! Small UX helpers shared by the tabs: Ctrl+F to the current tab's search
-//! box, and the reason shown on a disabled button.
+//! box, the reason shown on a disabled button, and the search filter, text
+//! lines and segmented control shared by the Region formats and Accessibility
+//! keys pages.
 
 use super::{kit, ActiveTab, WinTuneApp};
 use crate::i18n::messages;

@@ -1024,6 +1024,52 @@ mod controls {
     }
 
     #[test]
+    fn slider_keeps_an_off_step_value_until_moved() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let value = Cell::new(85_u32);
+        let changed = Cell::new(false);
+        let id = Cell::new(egui::Id::NULL);
+        let draw = |c: &Context| {
+            CentralPanel::default().show(c, |ui| {
+                let mut v = value.get();
+                let r = slider(ui, &mut v, (10, 360, 10), "85", None);
+                id.set(r.id);
+                changed.set(changed.get() || r.changed());
+                value.set(v);
+            });
+        };
+        for _ in 0..3 {
+            let _ = ctx.run(frame_input(vec![]), |c| draw(c));
+        }
+        assert_eq!(value.get(), 85, "frames with no input");
+        assert!(!changed.get());
+
+        // Focus without a key press (a Tab onto the slider).
+        ctx.memory_mut(|m| m.request_focus(id.get()));
+        for _ in 0..3 {
+            let _ = ctx.run(frame_input(vec![]), |c| draw(c));
+        }
+        assert_eq!(value.get(), 85, "a focused slider moved by itself");
+        assert!(!changed.get());
+
+        let arrow = egui::Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = ctx.run(frame_input(vec![arrow]), |c| draw(c));
+        let _ = ctx.run(frame_input(vec![]), |c| draw(c));
+        assert_eq!(
+            value.get(),
+            100,
+            "one arrow is one step from the snapped 90"
+        );
+        assert!(changed.get());
+    }
+
+    #[test]
     fn segmented_clicking_the_selected_option_does_not_change() {
         let ctx = ctx_for(ThemeMode::Light);
         let changed = Cell::new(false);

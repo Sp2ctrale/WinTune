@@ -310,11 +310,8 @@ impl WinTuneApp {
                 let label = shown
                     .map(|v| messages::ak_value(tr, Some(id), &v))
                     .unwrap_or_default();
-                let resp = kit::slider(ui, &mut n, (min, max, step), &label, reason);
-                // egui rounds a value off the steps to the nearest step by
-                // itself and calls that a change: only a move of the user
-                // (pointer or keyboard) counts (spec 5.2).
-                (resp.changed() && (resp.interact_pointer_pos().is_some() || resp.has_focus()))
+                kit::slider(ui, &mut n, (min, max, step), &label, reason)
+                    .changed()
                     .then_some(AkValue::Number(n))
             }
             AkControl::Duration => {
@@ -595,6 +592,21 @@ mod tests {
             assert!(shown.iter().any(|t| t == want), "{want:?}: {shown:?}");
         }
         assert!(app.ak_pending.is_empty(), "{:?}", app.ak_pending);
+
+        // Tabbing through every control, the sliders included, moves
+        // nothing: a focused slider is not a moved slider.
+        let tab = Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        for _ in 0..40 {
+            frame(&mut app, &ctx, tall_input(vec![tab.clone()]));
+            frame(&mut app, &ctx, tall_input(vec![]));
+            assert!(app.ak_pending.is_empty(), "{:?}", app.ak_pending);
+        }
     }
 
     #[test]

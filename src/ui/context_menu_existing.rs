@@ -160,14 +160,7 @@ impl WinTuneApp {
             &tr.t("menu.others"),
             |ui| {
                 let id = polish::search_box_id(ActiveTab::ContextMenu).expect("search box");
-                search_box = Some(
-                    ui.add(
-                        egui::TextEdit::singleline(&mut search)
-                            .id(id)
-                            .hint_text(tr.t("menu.search"))
-                            .desired_width(kit::SEARCH_WIDTH),
-                    ),
-                );
+                search_box = Some(kit::search_box(ui, id, &mut search, &tr.t("menu.search")));
             },
             |ui| {
                 if scanning {
@@ -267,13 +260,17 @@ impl WinTuneApp {
 
         let mut action = None;
         let trailing = |ui: &mut egui::Ui| {
+            // The `…` column (empty when it would hold nothing), then the
+            // toggle; the menu is drawn last, so Tab reaches the toggle
+            // first.
+            let slot = kit::overflow_slot(ui);
             if kit::toggle_enabled(ui, &mut shown, change_reason.as_deref()).changed() {
                 action = Some(RowAction::Hidden(!shown));
             }
             if !items.is_empty() {
                 let (menu, kinds): (Vec<_>, Vec<_>) = items.into_iter().unzip();
                 let salt = format!("menu_existing_{}", entry.id);
-                if let Some(i) = kit::overflow_menu(ui, &salt, &more, &more_for, &menu) {
+                if let Some(i) = kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &menu) {
                     action = Some(kinds[i]);
                 }
             }
@@ -547,7 +544,7 @@ mod tests {
         let shown = texts(&mut app, &ctx);
         assert!(shown.contains(&will_hide), "{shown:?}");
         assert!(
-            shown.contains(&app.tr.t_args("menu.pending", &[&1])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 1)),
             "{shown:?}"
         );
 

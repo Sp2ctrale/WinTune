@@ -64,7 +64,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.startup_pending_count();
         let status = if pending > 0 {
-            tr.t_args("startup.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("startup.up_to_date")
         };
@@ -98,12 +98,7 @@ impl WinTuneApp {
     fn startup_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::Startup).expect("search box");
         let mut search = std::mem::take(&mut self.startup_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("startup.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("startup.search"));
         self.startup_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -201,12 +196,15 @@ impl WinTuneApp {
             hover: (!hover.is_empty()).then_some(hover.as_str()),
         }
         .show(ui, |ui| {
+            // The `…` column (empty without a snapshot), then the toggle;
+            // the menu is drawn last, so Tab reaches the toggle first.
+            let slot = kit::overflow_slot(ui);
             if kit::toggle_enabled(ui, &mut on, change_reason.as_deref()).changed() {
                 action = Some(RowAction::Switch(on));
             }
             if item.has_snapshot {
                 let salt = format!("startup_{}", item.id);
-                if kit::overflow_menu(ui, &salt, &more, &more_for, &items) == Some(0) {
+                if kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) == Some(0) {
                     action = Some(RowAction::Restore);
                 }
             }
@@ -361,7 +359,7 @@ mod tests {
         );
         let shown = texts(&mut app, &ctx);
         assert!(
-            shown.contains(&app.tr.t_args("startup.pending", &[&1])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 1)),
             "{shown:?}"
         );
         assert!(shown.contains(&app.tr.t("startup.pill.will_turn_off")));

@@ -208,7 +208,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.rf_pending.len();
         let status = if pending > 0 {
-            tr.t_args("rf.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("rf.up_to_date")
         };
@@ -278,12 +278,7 @@ impl WinTuneApp {
     fn rf_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::RegionFormats).expect("search box");
         let mut search = std::mem::take(&mut self.rf_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("rf.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("rf.search"));
         self.rf_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -526,7 +521,7 @@ impl WinTuneApp {
 }
 
 /// One format: title, description and note on the left; then, right to
-/// left, the control, the `…` menu and the "Not applied" pill.
+/// left, the `…` menu, the control and the "Not applied" pill.
 fn rf_row(tr: crate::i18n::Tr, ui: &mut egui::Ui, row: &RowModel) -> Option<RowAction> {
     let mut items = vec![kit::MenuItem {
         label: &row.default_label,
@@ -552,11 +547,14 @@ fn rf_row(tr: crate::i18n::Tr, ui: &mut egui::Ui, row: &RowModel) -> Option<RowA
 
     let mut action = None;
     let trailing = |ui: &mut egui::Ui| {
+        // The `…` sits in the same column on every row, then the control;
+        // the menu is drawn last, so Tab reaches the control first.
+        let slot = kit::overflow_slot(ui);
         if let Some(a) = rf_control(tr, ui, row) {
             action = Some(a);
         }
         let salt = format!("rf_more_{}", row.id.key());
-        match kit::overflow_menu(ui, &salt, &more, &more_for, &items) {
+        match kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) {
             Some(0) => action = row.default_value.clone().map(RowAction::Choose),
             Some(_) => action = Some(RowAction::Restore),
             None => {}
@@ -1067,7 +1065,7 @@ mod tests {
         assert_eq!(app.rf_apply_disabled_reason(), None);
         let shown = texts(&mut app, &ctx);
         assert!(
-            shown.contains(&app.tr.t_args("rf.pending", &[&1])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 1)),
             "{shown:?}"
         );
         assert!(shown.contains(&app.tr.t("tweaks.discard")), "{shown:?}");

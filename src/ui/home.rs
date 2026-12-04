@@ -40,7 +40,11 @@ impl WinTuneApp {
             }
             let mut status = tr.t_args("home.tweaks_status", &[&on, &total]);
             if custom > 0 {
-                status.push_str(&tr.t_args("home.custom_suffix", &[&custom]));
+                status.push_str(&if tr.is_one(custom) {
+                    tr.t_args("home.custom_suffix_one", &[&custom])
+                } else {
+                    tr.t_args("home.custom_suffix", &[&custom])
+                });
             }
             ModuleSummary {
                 page,
@@ -94,7 +98,7 @@ impl WinTuneApp {
             ModuleSummary {
                 page: ActiveTab::Associations,
                 icon: kit::Icon::Associations,
-                status: tr.t_args("home.rules_status", &[&enabled, &changed]),
+                status: messages::home_rules_status(tr, enabled, changed),
                 drift: changed,
             },
             tweak_summary(ActiveTab::Tweaks, kit::Icon::Explorer),
@@ -102,26 +106,26 @@ impl WinTuneApp {
             ModuleSummary {
                 page: ActiveTab::ContextMenu,
                 icon: kit::Icon::ContextMenu,
-                status: tr.t_args("home.menu_status", &[&menu_count, &menu_hidden]),
+                status: messages::home_menu_status(tr, menu_count, menu_hidden),
                 drift: menu_changed,
             },
             ModuleSummary {
                 page: ActiveTab::Startup,
                 icon: kit::Icon::Startup,
-                status: tr.t_args("home.startup_status", &[&startup_count, &startup_off]),
+                status: messages::home_startup_status(tr, startup_count, startup_off),
                 drift: 0,
             },
             ModuleSummary {
                 page: ActiveTab::Environment,
                 icon: kit::Icon::Environment,
-                status: tr.t_args("home.environment_status", &[&env_vars, &env_path]),
+                status: messages::home_environment_status(tr, env_vars, env_path),
                 drift: 0,
             },
             ModuleSummary {
                 page: ActiveTab::MouseKeyboard,
                 icon: kit::Icon::Mouse,
                 status: tr.t_args(
-                    if mk_saved == 1 {
+                    if tr.is_one(mk_saved) {
                         "home.mouse_keyboard_status_one"
                     } else {
                         "home.mouse_keyboard_status"
@@ -134,7 +138,7 @@ impl WinTuneApp {
                 page: ActiveTab::VisualEffects,
                 icon: kit::Icon::Effects,
                 status: tr.t_args(
-                    if ve_saved == 1 {
+                    if tr.is_one(ve_saved) {
                         "home.visual_effects_status_one"
                     } else {
                         "home.visual_effects_status"
@@ -147,7 +151,7 @@ impl WinTuneApp {
                 page: ActiveTab::RegionFormats,
                 icon: kit::Icon::Region,
                 status: tr.t_args(
-                    if rf_saved == 1 {
+                    if tr.is_one(rf_saved) {
                         "home.region_formats_status_one"
                     } else {
                         "home.region_formats_status"
@@ -175,7 +179,11 @@ impl WinTuneApp {
         let target = self.drift_target();
         let title = tr.t("home.title");
         let subtitle = tr.t("home.subtitle");
-        let drift_text = tr.t_args("home.drift", &[&total_drift]);
+        let drift_text = if tr.is_one(total_drift) {
+            tr.t_args("home.drift_one", &[&total_drift])
+        } else {
+            tr.t_args("home.drift", &[&total_drift])
+        };
         let review = tr.t("home.review");
         let recent_title = tr.t("home.recent");
         let no_recent = tr.t("home.no_recent");
@@ -237,12 +245,13 @@ impl WinTuneApp {
                                     );
                                     let n = entry.succeeded.len();
                                     ui.label(if entry.is_success() {
-                                        egui::RichText::new(tr.t_args("history.ok", &[&n]))
+                                        egui::RichText::new(messages::history_outcome(tr, n, 0))
                                             .color(p.success)
                                     } else {
-                                        egui::RichText::new(tr.t_args(
-                                            "history.ok_errors",
-                                            &[&n, &entry.errors.len()],
+                                        egui::RichText::new(messages::history_outcome(
+                                            tr,
+                                            n,
+                                            entry.errors.len(),
                                         ))
                                         .color(p.warning)
                                     });
@@ -429,7 +438,7 @@ mod tests {
         app.rule_statuses.clear();
         app.tweak_statuses.clear();
         // Before the first scan ends, nothing counts as hidden.
-        let before = app.tr.t_args("home.menu_status", &[&2, &0]);
+        let before = messages::home_menu_status(app.tr, 2, 0);
         assert_eq!(status_of(&app, ActiveTab::ContextMenu).0, before);
         scan_now(&mut app, &ctx);
         let id = app.menu_scan.as_ref().unwrap().others[0].id.clone();
@@ -443,7 +452,7 @@ mod tests {
         app.start_menu_apply(&ctx);
         run_until_idle(&mut app, &ctx);
         run_until_scanned(&mut app, &ctx);
-        let expected = app.tr.t_args("home.menu_status", &[&2, &1]);
+        let expected = messages::home_menu_status(app.tr, 2, 1);
         assert_eq!(expected, "2 entries, 1 hidden");
         assert_eq!(
             status_of(&app, ActiveTab::ContextMenu),
@@ -477,7 +486,7 @@ mod tests {
         app.rule_statuses.clear();
         app.tweak_statuses.clear();
         // Both counts are 0 until the first scan.
-        let before = app.tr.t_args("home.startup_status", &[&0, &0]);
+        let before = messages::home_startup_status(app.tr, 0, 0);
         assert_eq!(status_of(&app, ActiveTab::Startup), (before, 0));
 
         let item = |name: &str, state| StartupItem {
@@ -498,7 +507,7 @@ mod tests {
         app.startup_scan = Some(StartupScan {
             items: vec![item("a", StartupState::On), item("b", StartupState::Off)],
         });
-        let expected = app.tr.t_args("home.startup_status", &[&2, &1]);
+        let expected = messages::home_startup_status(app.tr, 2, 1);
         assert_eq!(expected, "2 apps, 1 turned off");
         assert_eq!(status_of(&app, ActiveTab::Startup), (expected.clone(), 0));
 
@@ -521,7 +530,7 @@ mod tests {
         app.rule_statuses.clear();
         app.tweak_statuses.clear();
         // Both counts are 0 until the first scan.
-        let before = app.tr.t_args("home.environment_status", &[&0, &0]);
+        let before = messages::home_environment_status(app.tr, 0, 0);
         assert_eq!(status_of(&app, ActiveTab::Environment), (before, 0));
 
         fx.seed_env(false, "FOO", 1, "1");
@@ -529,7 +538,7 @@ mod tests {
         fx.seed_env(false, "Path", 2, "A;B");
         app.request_env_scan();
         run_until_env_scanned(&mut app, &ctx);
-        let expected = app.tr.t_args("home.environment_status", &[&3, &2]);
+        let expected = messages::home_environment_status(app.tr, 3, 2);
         assert_eq!(expected, "3 variables, 2 folders in Path");
         assert_eq!(
             status_of(&app, ActiveTab::Environment),

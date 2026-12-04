@@ -125,8 +125,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let status = match self.env_pending_count() {
             0 => tr.t("env.up_to_date"),
-            1 => tr.t("env.pending_one"),
-            pending => tr.t_args("env.pending", &[&pending]),
+            pending => messages::pending(tr, pending),
         };
         let disabled_reason = self.env_apply_disabled_reason();
         let p = kit::current_palette(ctx);
@@ -158,12 +157,7 @@ impl WinTuneApp {
     fn env_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::Environment).expect("search box");
         let mut search = std::mem::take(&mut self.env_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("env.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("env.search"));
         self.env_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -273,6 +267,7 @@ impl WinTuneApp {
                         hover: None,
                     }
                     .show(ui, |ui| {
+                        kit::overflow_slot(ui);
                         kit::pill(ui, &tr.t("env.pill.will_remove"), PillKind::Accent);
                     });
                 }
@@ -421,11 +416,9 @@ impl WinTuneApp {
         let (browse_label, add_label) = (tr.t("env.browse"), tr.t("env.path.add"));
         let (mut browse, mut add) = (false, false);
         ui.horizontal(|ui| {
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut text)
-                    .hint_text(tr.t("env.path.add_hint"))
-                    .desired_width((ui.available_width() - ADD_BUTTONS_WIDTH).max(160.0)),
-            );
+            let width = (ui.available_width() - ADD_BUTTONS_WIDTH).max(160.0);
+            let field =
+                ui.add(kit::field(ui, &mut text, width).hint_text(tr.t("env.path.add_hint")));
             browse = ui.add(secondary_button(&browse_label)).clicked();
             let resp = ui.add_enabled(problem.is_none(), primary_button(p, &add_label));
             add = match &problem {
@@ -1141,7 +1134,7 @@ mod tests {
 
         let shown = texts(&mut app, &ctx);
         assert!(shown.contains(&app.tr.t("env.pill.moved")), "{shown:?}");
-        assert!(shown.contains(&app.tr.t("env.pending_one")));
+        assert!(shown.contains(&crate::i18n::messages::pending(app.tr, 1)));
         apply_and_accept(&mut app, &ctx);
 
         assert_eq!(
@@ -1193,7 +1186,7 @@ mod tests {
             2,
             "{shown:?}"
         );
-        assert!(shown.contains(&app.tr.t("env.pending_one")));
+        assert!(shown.contains(&crate::i18n::messages::pending(app.tr, 1)));
         click_key(&mut app, &ctx, "tweaks.apply");
         assert!(app.pending_confirm.is_some(), "removals were not confirmed");
         app.resolve_confirm(&ctx, true);
@@ -1642,7 +1635,7 @@ mod tests {
             app.tr.t("env.pill.will_delete"),
             app.tr.t("env.pill.will_add"),
             app.tr.t("env.pill.uses_refs"),
-            app.tr.t_args("env.pending", &[&4]),
+            crate::i18n::messages::pending(app.tr, 4),
             app.tr.t("tweaks.discard"),
             "NEW".to_string(),
         ] {
@@ -1718,14 +1711,14 @@ mod tests {
             .vars
             .insert(VarKey::Existing("a".into()), edit("A"));
         let shown = texts(&mut app, &ctx);
-        let one = app.tr.t("env.pending_one");
+        let one = crate::i18n::messages::pending(app.tr, 1);
         assert!(shown.contains(&one), "{one:?} not drawn: {shown:?}");
 
         app.env_pending
             .vars
             .insert(VarKey::Existing("b".into()), edit("B"));
         let shown = texts(&mut app, &ctx);
-        let two = app.tr.t_args("env.pending", &[&2]);
+        let two = crate::i18n::messages::pending(app.tr, 2);
         assert!(shown.contains(&two), "{two:?} not drawn: {shown:?}");
     }
 

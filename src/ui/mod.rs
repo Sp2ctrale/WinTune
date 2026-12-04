@@ -31,6 +31,8 @@ mod review2_tests;
 mod rule_status;
 #[cfg(test)]
 mod safety_tests;
+#[cfg(test)]
+mod screenshots;
 mod settings;
 mod shell;
 mod startup_state;
@@ -87,6 +89,36 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Size of the window at startup, in points.
+pub(crate) const WINDOW_SIZE: [f32; 2] = [1180.0, 760.0];
+/// The window is never made smaller than this, in points.
+pub(crate) const MIN_WINDOW_SIZE: [f32; 2] = [920.0, 580.0];
+
+/// The main window: borderless (the app draws its own caption strip,
+/// `kit::caption_bar`), with the WinTune icon. `main` opens it, and so does
+/// the screenshot mode, so the screenshots show what users see.
+pub fn native_options() -> eframe::NativeOptions {
+    let icon_bytes = include_bytes!("../../assets/WinTune.png");
+    let image = image::load_from_memory(icon_bytes)
+        .expect("Failed to load WinTune.png icon")
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    let icon = egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    };
+    eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(format!("WinTune v{}", APP_VERSION))
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(MIN_WINDOW_SIZE)
+            .with_decorations(false)
+            .with_icon(icon),
+        ..Default::default()
+    }
+}
 
 /// Everything the UI reads or writes outside its own memory. Production uses
 /// [`AppEnv::system`]; tests point it at the HKCU sandbox and a temp folder,
@@ -478,7 +510,20 @@ impl WinTuneApp {
                 config.code_executable = found;
             }
         }
-        let mut app = Self::with_config(&cc.egui_ctx, config, has_wsl_distribution(), env);
+        Self::boot(cc, config, config_error, has_wsl_distribution(), env)
+    }
+
+    /// The app as the window shows it at startup: styles, theme, the Windows
+    /// fonts, the window's rounded corners, every store loaded and every scan
+    /// asked for. The screenshot mode boots it from a fake environment.
+    fn boot(
+        cc: &eframe::CreationContext<'_>,
+        config: AppConfig,
+        config_error: Option<LoadError>,
+        wsl_detected: bool,
+        env: AppEnv,
+    ) -> Self {
+        let mut app = Self::with_config(&cc.egui_ctx, config, wsl_detected, env);
         shell::round_borderless_window(cc);
         let windir = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
         kit::fonts::install(&cc.egui_ctx, &std::path::Path::new(&windir).join("Fonts"));
@@ -771,53 +816,125 @@ impl WinTuneApp {
     fn show_report(&mut self, kind: ReportKind, report: &OperationReport) {
         let tr = self.tr;
         let count = report.succeeded.len();
+        let n = &[&count as &dyn std::fmt::Display];
         let mut msg = match kind {
-            ReportKind::AppliedRules => tr.t_args("report.applied_rules", &[&count]),
-            ReportKind::RestoredRules => tr.t_args("report.restored_rules", &[&count]),
-            ReportKind::AppliedTweaks => tr.t_args("report.applied_tweaks", &[&count]),
-            ReportKind::RestoredTweaks => tr.t_args("report.restored_tweaks", &[&count]),
+            ReportKind::AppliedRules => tr.plural(
+                count,
+                tr.t_args("report.applied_rules_one", n),
+                tr.t_args("report.applied_rules", n),
+            ),
+            ReportKind::RestoredRules => tr.plural(
+                count,
+                tr.t_args("report.restored_rules_one", n),
+                tr.t_args("report.restored_rules", n),
+            ),
+            ReportKind::AppliedTweaks => tr.plural(
+                count,
+                tr.t_args("report.applied_tweaks_one", n),
+                tr.t_args("report.applied_tweaks", n),
+            ),
+            ReportKind::RestoredTweaks => tr.plural(
+                count,
+                tr.t_args("report.restored_tweaks_one", n),
+                tr.t_args("report.restored_tweaks", n),
+            ),
             ReportKind::AppliedMenu => {
                 // Entries written; keys taken away are counted apart.
                 let removed = report.removed.len();
-                let applied = tr.t_args("report.applied_menu", &[&count]);
+                let r = &[&removed as &dyn std::fmt::Display];
+                let applied = tr.plural(
+                    count,
+                    tr.t_args("report.applied_menu_one", n),
+                    tr.t_args("report.applied_menu", n),
+                );
                 match (count, removed) {
                     (_, 0) => applied,
-                    (0, n) => tr.t_args("report.removed_menu", &[&n]),
-                    (_, n) => format!(
+                    (0, _) => tr.plural(
+                        removed,
+                        tr.t_args("report.removed_menu_one", r),
+                        tr.t_args("report.removed_menu", r),
+                    ),
+                    (_, _) => format!(
                         "{applied}, {}",
-                        tr.t_args("report.removed_menu_also", &[&n])
+                        tr.plural(
+                            removed,
+                            tr.t_args("report.removed_menu_also_one", r),
+                            tr.t_args("report.removed_menu_also", r),
+                        )
                     ),
                 }
             }
-            ReportKind::RestoredMenu => tr.t_args("report.restored_menu", &[&count]),
-            ReportKind::AppliedStartup => tr.t_args("report.applied_startup", &[&count]),
-            ReportKind::RestoredStartup => tr.t_args("report.restored_startup", &[&count]),
-            ReportKind::AppliedEnvironment => tr.t_args("report.applied_environment", &[&count]),
-            ReportKind::RestoredEnvironment => tr.t_args("report.restored_environment", &[&count]),
-            ReportKind::AppliedMouseKeyboard => {
-                tr.t_args("report.applied_mouse_keyboard", &[&count])
-            }
-            ReportKind::RestoredMouseKeyboard => {
-                tr.t_args("report.restored_mouse_keyboard", &[&count])
-            }
-            ReportKind::AppliedVisualEffects => {
-                tr.t_args("report.applied_visual_effects", &[&count])
-            }
-            ReportKind::RestoredVisualEffects => {
-                tr.t_args("report.restored_visual_effects", &[&count])
-            }
-            ReportKind::AppliedRegionFormats => {
-                tr.t_args("report.applied_region_formats", &[&count])
-            }
-            ReportKind::RestoredRegionFormats => {
-                tr.t_args("report.restored_region_formats", &[&count])
-            }
+            ReportKind::RestoredMenu => tr.plural(
+                count,
+                tr.t_args("report.restored_menu_one", n),
+                tr.t_args("report.restored_menu", n),
+            ),
+            ReportKind::AppliedStartup => tr.plural(
+                count,
+                tr.t_args("report.applied_startup_one", n),
+                tr.t_args("report.applied_startup", n),
+            ),
+            ReportKind::RestoredStartup => tr.plural(
+                count,
+                tr.t_args("report.restored_startup_one", n),
+                tr.t_args("report.restored_startup", n),
+            ),
+            ReportKind::AppliedEnvironment => tr.plural(
+                count,
+                tr.t_args("report.applied_environment_one", n),
+                tr.t_args("report.applied_environment", n),
+            ),
+            ReportKind::RestoredEnvironment => tr.plural(
+                count,
+                tr.t_args("report.restored_environment_one", n),
+                tr.t_args("report.restored_environment", n),
+            ),
+            ReportKind::AppliedMouseKeyboard => tr.plural(
+                count,
+                tr.t_args("report.applied_mouse_keyboard_one", n),
+                tr.t_args("report.applied_mouse_keyboard", n),
+            ),
+            ReportKind::RestoredMouseKeyboard => tr.plural(
+                count,
+                tr.t_args("report.restored_mouse_keyboard_one", n),
+                tr.t_args("report.restored_mouse_keyboard", n),
+            ),
+            ReportKind::AppliedVisualEffects => tr.plural(
+                count,
+                tr.t_args("report.applied_visual_effects_one", n),
+                tr.t_args("report.applied_visual_effects", n),
+            ),
+            ReportKind::RestoredVisualEffects => tr.plural(
+                count,
+                tr.t_args("report.restored_visual_effects_one", n),
+                tr.t_args("report.restored_visual_effects", n),
+            ),
+            ReportKind::AppliedRegionFormats => tr.plural(
+                count,
+                tr.t_args("report.applied_region_formats_one", n),
+                tr.t_args("report.applied_region_formats", n),
+            ),
+            ReportKind::RestoredRegionFormats => tr.plural(
+                count,
+                tr.t_args("report.restored_region_formats_one", n),
+                tr.t_args("report.restored_region_formats", n),
+            ),
         };
         if let Some(first) = report.errors.first() {
-            msg.push_str(&tr.t_args("report.errors", &[&report.errors.len(), first]));
+            let errors = report.errors.len();
+            msg.push_str(&tr.plural(
+                errors,
+                tr.t_args("report.errors_one", &[&errors, first]),
+                tr.t_args("report.errors", &[&errors, first]),
+            ));
         }
         if !report.warnings.is_empty() {
-            msg.push_str(&tr.t_args("report.warnings", &[&report.warnings.len()]));
+            let warnings = report.warnings.len();
+            msg.push_str(&tr.plural(
+                warnings,
+                tr.t_args("report.warnings_one", &[&warnings]),
+                tr.t_args("report.warnings", &[&warnings]),
+            ));
         }
         msg.push('.');
         if report.reg_backup_file.is_some() {

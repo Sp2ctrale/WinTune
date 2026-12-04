@@ -33,11 +33,14 @@ pub enum Icon {
     Mouse,
     Effects,
     Region,
+    Language,
+    Theme,
+    Terminal,
 }
 
 impl Icon {
     /// Every icon, for tests and galleries.
-    pub const ALL: [Icon; 25] = [
+    pub const ALL: [Icon; 28] = [
         Icon::Home,
         Icon::Associations,
         Icon::Explorer,
@@ -63,6 +66,9 @@ impl Icon {
         Icon::Mouse,
         Icon::Effects,
         Icon::Region,
+        Icon::Language,
+        Icon::Theme,
+        Icon::Terminal,
     ];
 }
 
@@ -73,7 +79,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Associations => '\u{E8A5}', // Document
         Icon::Explorer => '\u{E8B7}',     // Folder
         Icon::Start => '\u{ECA5}',        // Tiles
-        Icon::ContextMenu => '\u{E8A9}',  // ViewAll
+        Icon::ContextMenu => '\u{E8FD}',  // BulletedList
         Icon::Icons => '\u{E8B9}',        // Picture
         Icon::History => '\u{E81C}',
         Icon::Settings => '\u{E713}',
@@ -94,6 +100,9 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Mouse => '\u{E962}',       // Mouse
         Icon::Effects => '\u{E771}',     // Personalize
         Icon::Region => '\u{E774}',      // Globe
+        Icon::Language => '\u{F2B7}',    // LocaleLanguage
+        Icon::Theme => '\u{E790}',       // Color
+        Icon::Terminal => '\u{E756}',    // CommandPrompt
     }
 }
 

@@ -68,7 +68,7 @@ impl WinTuneApp {
     pub(super) fn show_history_page(&mut self, ctx: &egui::Context) {
         let title = self.tr.t("nav.history");
         Self::page_panel(ctx, |ui| {
-            kit::page_header(ui, &[], &title, None, |_| {});
+            kit::page_header(ui, &["WinTune", &title], &title, None, |_| {});
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.show_originals(ui);
                 self.show_operations(ui);
@@ -143,14 +143,12 @@ impl WinTuneApp {
                     break;
                 }
                 shown += 1;
-                let summary = if entry.is_success() {
-                    tr.t_args("history.ok", &[&entry.succeeded.len()])
+                let errors = if entry.is_success() {
+                    0
                 } else {
-                    tr.t_args(
-                        "history.ok_errors",
-                        &[&entry.succeeded.len(), &entry.errors.len()],
-                    )
+                    entry.errors.len()
                 };
+                let summary = messages::history_outcome(tr, entry.succeeded.len(), errors);
                 let title = format!(
                     "{} \u{b7} {} \u{b7} {} \u{b7} {}",
                     entry.time,
@@ -279,7 +277,7 @@ mod tests {
         let out = frame(&mut app, &ctx, RawInput::default());
         let texts = drawn_texts(&out);
         assert!(
-            texts.iter().any(|t| t.ends_with(" · 1 ok, 1 error(s)")),
+            texts.iter().any(|t| t.ends_with(" · 1 ok, 1 error")),
             "{texts:?}"
         );
 
@@ -584,7 +582,7 @@ mod tests {
         let mut e = entry("File associations", "Apply");
         e.errors = vec![".b: failed".into()];
         e.reg_backup = Some("C:\\backups\\x.reg".into());
-        let title = format!("{} · File associations · Apply · 1 ok, 1 error(s)", e.time);
+        let title = format!("{} · File associations · Apply · 1 ok, 1 error", e.time);
         let mut app = history_app(&fx, &ctx, vec![e]);
 
         frame(&mut app, &ctx, RawInput::default());
@@ -690,7 +688,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut e = entry("File associations", "Apply");
         e.errors = vec![".b: failed".into()];
-        let title = format!("{} · File associations · Apply · 1 ok, 1 error(s)", e.time);
+        let title = format!("{} · File associations · Apply · 1 ok, 1 error", e.time);
         let mut app = history_app(&fx, &ctx, vec![e]);
 
         let out = settled(&mut app, &ctx);
@@ -717,7 +715,7 @@ mod tests {
             ..Default::default()
         };
         let e = HistoryEntry::from_report("File associations", "Apply", &report);
-        let title = format!("{} · File associations · Apply · 0 ok, 1 error(s)", e.time);
+        let title = format!("{} · File associations · Apply · 0 ok, 1 error", e.time);
         let mut app = history_app(&fx, &ctx, vec![e]);
 
         let out = settled(&mut app, &ctx);

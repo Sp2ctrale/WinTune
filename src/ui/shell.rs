@@ -345,6 +345,164 @@ mod tests {
     }
 
     #[test]
+    fn settings_at_the_minimum_size_settles_and_stops_repainting() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.active_tab = ActiveTab::Settings;
+        let input = || RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::from(super::super::MIN_WINDOW_SIZE),
+            )),
+            ..Default::default()
+        };
+        let folder = app.config.icon_source_folder.clone();
+        let path_rect = |out: &egui::FullOutput| {
+            out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == folder => {
+                    Some((t.visual_bounding_rect(), t.galley.rows.len()))
+                }
+                _ => None,
+            })
+        };
+        let mut outs = Vec::new();
+        for _ in 0..20 {
+            outs.push(frame(&mut app, &ctx, input()));
+        }
+        let last = outs.last().unwrap();
+        let repaints_now = last
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero());
+        assert!(
+            !repaints_now,
+            "Settings still asks for a repaint every frame"
+        );
+        assert_eq!(
+            path_rect(&outs[18]),
+            path_rect(&outs[19]),
+            "the icon folder path still moves"
+        );
+    }
+
+    #[test]
+    fn french_search_hints_fit_their_box() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.set_language("fr");
+        for (page, key) in [
+            (ActiveTab::Tweaks, "tweaks.search"),
+            (ActiveTab::Startup, "startup.search"),
+            (ActiveTab::Environment, "env.search"),
+            (ActiveTab::MouseKeyboard, "mk.search"),
+            (ActiveTab::VisualEffects, "ve.search"),
+            (ActiveTab::RegionFormats, "rf.search"),
+            (ActiveTab::Gallery, "icons.search"),
+        ] {
+            app.open_page(page);
+            frame(&mut app, &ctx, tall_input(vec![]));
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let hint = app.tr.t(key);
+            let elided = out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == hint => Some(t.galley.elided),
+                _ => None,
+            });
+            assert_eq!(elided, Some(false), "{key}: {hint:?} is cut or not drawn");
+        }
+    }
+
+    #[test]
+    fn at_the_minimum_size_no_nav_item_overlaps_settings_and_all_are_reachable() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.active_tab = ActiveTab::Settings;
+        let input = |events| RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::from(super::super::MIN_WINDOW_SIZE),
+            )),
+            events,
+            ..Default::default()
+        };
+        frame(&mut app, &ctx, input(vec![]));
+        let out = frame(&mut app, &ctx, input(vec![]));
+        // The sidebar's own text shapes, with the clip they are drawn in.
+        let nav_right = kit::nav_width(super::super::MIN_WINDOW_SIZE[0]);
+        let shapes = |out: &egui::FullOutput, label: &str| -> Vec<(egui::Rect, egui::Rect)> {
+            out.shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some((t.visual_bounding_rect(), c.clip_rect))
+                    }
+                    _ => None,
+                })
+                .filter(|(r, _)| r.right() <= nav_right)
+                .collect()
+        };
+        let settings_label = app.tr.t("nav.settings");
+        let (settings, _) = shapes(&out, &settings_label)[0];
+        assert!(settings.bottom() <= super::super::MIN_WINDOW_SIZE[1]);
+        let labels: Vec<String> = [
+            "nav.home",
+            "nav.associations",
+            "nav.explorer",
+            "nav.start",
+            "nav.context_menu",
+            "nav.startup",
+            "nav.environment",
+            "nav.mouse_keyboard",
+            "nav.visual_effects",
+            "nav.region_formats",
+            "nav.icons",
+            "nav.history",
+            "nav.group.customize",
+            "nav.group.tools",
+        ]
+        .iter()
+        .map(|k| app.tr.t(k))
+        .collect();
+        for label in &labels {
+            for (rect, clip) in shapes(&out, label) {
+                let shown = rect.intersect(clip);
+                assert!(
+                    !shown.is_positive() || shown.bottom() <= settings.top(),
+                    "{label} is drawn over Settings ({shown:?} / {settings:?})"
+                );
+            }
+        }
+        // History is the last item: the wheel over the sidebar brings it in.
+        let history = app.tr.t("nav.history");
+        let fully_shown = |out: &egui::FullOutput| {
+            shapes(out, &history)
+                .iter()
+                .any(|(r, clip)| clip.contains_rect(*r))
+        };
+        let mut out = out;
+        for _ in 0..10 {
+            if fully_shown(&out) {
+                break;
+            }
+            out = frame(
+                &mut app,
+                &ctx,
+                input(vec![
+                    Event::PointerMoved(egui::pos2(100.0, 300.0)),
+                    Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -200.0),
+                        modifiers: Default::default(),
+                    },
+                ]),
+            );
+        }
+        assert!(fully_shown(&out), "History cannot be scrolled into view");
+    }
+
+    #[test]
     fn the_context_menu_page_opens_from_the_nav() {
         let fx = TempIcons::new(&[]);
         let ctx = egui::Context::default();
@@ -854,7 +1012,7 @@ mod tests {
         // The pages, the pending bar, the Custom pill, the menu and the
         // refresh labels were drawn.
         let positive = [
-            app.tr.t_args("tweaks.pending_n", &[&1]),
+            crate::i18n::messages::pending(app.tr, 1),
             app.tr.t("tweaks.pill.custom"),
             app.tr.t("tweaks.restore_original"),
         ];
@@ -1197,7 +1355,7 @@ mod tests {
                 app.tr.t("startup.pill.not_found"),
                 app.tr.t("startup.pill.will_turn_on"),
                 app.tr.t("startup.pill.will_turn_off"),
-                app.tr.t_args("startup.pending", &[&2]),
+                crate::i18n::messages::pending(app.tr, 2),
                 app.tr.t("tweaks.discard"),
                 crate::i18n::messages::startup_state(app.tr, StartupState::Off),
                 "Normal app".to_string(),
@@ -1363,7 +1521,7 @@ mod tests {
                 app.tr.t("env.name"),
                 app.tr.t("env.value"),
                 app.tr.t("env.dialog_ok"),
-                app.tr.t_args("env.pending", &[&5]),
+                crate::i18n::messages::pending(app.tr, 5),
                 app.tr.t("env.up_to_date"),
                 app.tr.t("env.path.empty"),
                 app.tr.t("env.no_match"),
@@ -1488,7 +1646,7 @@ mod tests {
                 app.tr.t("mk.key_test.note"),
                 app.tr.t("mk.key_test.hint"),
                 app.tr.t("mk.filter_keys"),
-                app.tr.t_args("mk.pending", &[&5]),
+                crate::i18n::messages::pending(app.tr, 5),
                 app.tr.t("mk.apply_title"),
                 app.tr.t("tweaks.discard"),
                 mk_title(app.tr, HoverTime),
@@ -1619,7 +1777,7 @@ mod tests {
                 app.tr.t("ve.value.fade"),
                 app.tr.t("ve.value.slide"),
                 app.tr.t("ve.ui_effects.description"),
-                app.tr.t_args("ve.pending", &[&pending]),
+                crate::i18n::messages::pending(app.tr, pending),
                 app.tr.t("tweaks.discard"),
                 ve_value(app.tr, Some(FontSmoothingType), &Number(3)),
                 ve_problem(app.tr, &account_problem(&wrong).unwrap()),
@@ -1796,7 +1954,7 @@ mod tests {
                 tr.t("rf.search"),
                 tr.t("rf.scanning"),
                 tr.t("rf.no_match"),
-                tr.t_args("rf.pending", &[&2]),
+                crate::i18n::messages::pending(tr, 2),
                 tr.t("tweaks.discard"),
                 tr.t("rf.up_to_date"),
                 tr.t("rf.nothing_to_apply"),
@@ -2161,9 +2319,9 @@ mod tests {
             .map_or((0, 0), |s| (s.user.len(), s.user_path_entries().len()));
         for drawn in [
             app.tr.t("nav.startup"),
-            app.tr.t_args("home.startup_status", &[&items, &off]),
+            crate::i18n::messages::home_startup_status(app.tr, items, off),
             app.tr.t("nav.environment"),
-            app.tr.t_args("home.environment_status", &[&vars, &folders]),
+            crate::i18n::messages::home_environment_status(app.tr, vars, folders),
             app.tr.t("nav.mouse_keyboard"),
             app.tr.t_args("home.mouse_keyboard_status_one", &[&1]),
             app.tr.t("nav.visual_effects"),

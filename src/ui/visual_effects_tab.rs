@@ -154,7 +154,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.ve_pending.len();
         let status = if pending > 0 {
-            tr.t_args("ve.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("ve.up_to_date")
         };
@@ -188,12 +188,7 @@ impl WinTuneApp {
     fn ve_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::VisualEffects).expect("search box");
         let mut search = std::mem::take(&mut self.ve_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("ve.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("ve.search"));
         self.ve_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -302,11 +297,15 @@ impl WinTuneApp {
             hover: None,
         }
         .show(ui, |ui| {
+            // The `…` sits in the same column on every row, then the
+            // control; the menu is drawn last, so Tab reaches the control
+            // first.
+            let slot = kit::overflow_slot(ui);
             if let Some(value) = self.ve_control(ui, id, shown, reason.as_deref()) {
                 action = Some(RowAction::Set(value));
             }
             let salt = format!("ve_{}", id.key());
-            match kit::overflow_menu(ui, &salt, &more, &more_for, &items) {
+            match kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) {
                 Some(0) => action = Some(RowAction::Set(default)),
                 Some(_) => action = Some(RowAction::Restore),
                 None => {}
@@ -506,12 +505,15 @@ mod tests {
         let shown = texts(&mut app, &ctx);
         for want in [
             app.tr.t("ve.pill.not_applied"),
-            app.tr.t_args("ve.pending", &[&1]),
+            crate::i18n::messages::pending(app.tr, 1),
             app.tr.t("tweaks.discard"),
         ] {
             assert!(shown.contains(&want), "{want:?} not drawn: {shown:?}");
         }
-        assert_eq!(app.tr.t_args("ve.pending", &[&1]), "1 changes not applied");
+        assert_eq!(
+            crate::i18n::messages::pending(app.tr, 1),
+            "1 change pending"
+        );
 
         let apply = app.tr.t("tweaks.apply");
         click_text(&mut app, &ctx, &apply);
@@ -650,7 +652,7 @@ mod tests {
         let out = settled(&mut app, &ctx);
         let pills = text_centers(&out, &app.tr.t("ve.pill.not_applied"));
         assert_eq!(pills.len(), count);
-        let status = app.tr.t_args("ve.pending", &[&count]);
+        let status = crate::i18n::messages::pending(app.tr, count);
         assert!(drawn_texts(&out).contains(&status), "{status:?}");
     }
 
@@ -746,7 +748,7 @@ mod tests {
 
         let shown = texts(&mut app, &ctx);
         assert!(
-            shown.contains(&app.tr.t_args("ve.pending", &[&2])),
+            shown.contains(&crate::i18n::messages::pending(app.tr, 2)),
             "{shown:?}"
         );
         assert!(shown.contains(&app.tr.t("tweaks.discard")), "{shown:?}");

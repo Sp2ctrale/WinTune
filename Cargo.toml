@@ -42,6 +42,12 @@ rfd = "0.15"
 regex = "1.11"
 quick-xml = "0.41"
 
+[dev-dependencies]
+# Already built for eframe (same version, nothing new is downloaded). The
+# screenshot mode needs its `EventLoopBuilderExtWindows::with_any_thread`:
+# tests do not run on the main thread.
+winit = { version = "0.30", default-features = false }
+
 [build-dependencies]
 embed-resource = "3"
 

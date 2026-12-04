@@ -339,12 +339,15 @@ fn icon_ordinal(i: Icon) -> usize {
         Mouse => 22,
         Effects => 23,
         Region => 24,
+        Language => 25,
+        Theme => 26,
+        Terminal => 27,
     }
 }
 
 #[test]
 fn icon_all_lists_every_variant_once() {
-    assert_eq!(Icon::ALL.len(), 25);
+    assert_eq!(Icon::ALL.len(), 28);
     for (n, i) in Icon::ALL.iter().enumerate() {
         assert_eq!(icon_ordinal(*i), n);
     }
@@ -590,6 +593,354 @@ mod controls {
         assert_eq!(texts(&out), ["Description", "Note", "Why the note"]);
     }
 
+    /// Runs `draw` for a few frames (a setting row measures itself on its
+    /// first one) and returns the last output.
+    fn settled(ctx: &Context, mut draw: impl FnMut(&Context)) -> egui::FullOutput {
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        ctx.run(frame_input(vec![]), &mut draw)
+    }
+
+    /// A child of `ui`, `width` wide, at its cursor (a panel's own ui will
+    /// not get narrower than the panel).
+    fn narrow_ui(ui: &mut egui::Ui, width: f32) -> egui::Ui {
+        let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(width, 1000.0));
+        ui.new_child(egui::UiBuilder::new().max_rect(rect))
+    }
+
+    /// Whether the frame asked for another one right away.
+    fn repaints_now(out: &egui::FullOutput) -> bool {
+        out.viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero())
+    }
+
+    #[test]
+    fn two_rows_that_read_the_same_settle_and_stop_repainting() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let rects = RefCell::new(Vec::new());
+        let mut draw = |c: &Context| {
+            rects.borrow_mut().clear();
+            CentralPanel::default().show(c, |ui| {
+                let mut narrow = narrow_ui(ui, 420.0);
+                let ui = &mut narrow;
+                for with_pill in [true, false] {
+                    // Two lines beside the pill, one line without it.
+                    let r = SettingRow {
+                        icon: None,
+                        title: TWIN_TITLE,
+                        description: None,
+                        hover: None,
+                    }
+                    .show(ui, |ui| {
+                        overflow_slot(ui);
+                        let mut on = false;
+                        let toggle = toggle(ui, &mut on).rect;
+                        if with_pill {
+                            pill(ui, "Duplicate entry", PillKind::Warning);
+                        }
+                        toggle
+                    });
+                    rects.borrow_mut().push(r);
+                }
+            });
+        };
+        let mut outs = Vec::new();
+        for _ in 0..10 {
+            outs.push(ctx.run(frame_input(vec![]), &mut draw));
+        }
+        let last = outs.last().unwrap();
+        assert!(!repaints_now(last), "the rows still ask for a repaint");
+        // Settled within two frames of appearing.
+        assert!(!repaints_now(&outs[2]), "not settled on the third frame");
+        let before = rects.borrow().clone();
+        let out = ctx.run(frame_input(vec![]), &mut draw);
+        assert_eq!(before, *rects.borrow(), "the rows still move");
+        // Each row is centered on its own text, not on its twin's.
+        let mut titles = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape {
+                if t.galley.text() == TWIN_TITLE {
+                    titles.push((
+                        t.galley.rect.translate(t.pos.to_vec2()),
+                        t.galley.rows.len(),
+                    ));
+                }
+            }
+        }
+        assert_eq!(titles.len(), 2);
+        assert_ne!(
+            titles[0].1, titles[1].1,
+            "the test needs rows of different heights"
+        );
+        for ((title, _), toggle) in titles.iter().zip(rects.borrow().iter()) {
+            assert!(
+                (title.center().y - toggle.center().y).abs() <= 1.5,
+                "title {title:?}, toggle {toggle:?}"
+            );
+        }
+    }
+
+    const TWIN_TITLE: &str = "Shares a file with the people on your network";
+
+    #[test]
+    fn tab_reaches_a_rows_control_before_its_menu() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let toggle_id = Cell::new(egui::Id::NULL);
+        let items = [MenuItem {
+            label: "Restore",
+            enabled: true,
+            disabled_hint: None,
+        }];
+        let mut draw = |c: &Context| {
+            CentralPanel::default().show(c, |ui| {
+                SettingRow {
+                    icon: None,
+                    title: "Pointer speed",
+                    description: None,
+                    hover: None,
+                }
+                .show(ui, |ui| {
+                    let slot = overflow_slot(ui);
+                    let mut on = false;
+                    toggle_id.set(toggle(ui, &mut on).id);
+                    overflow_menu_in(ui, slot, "m", "More", "More: Pointer speed", &items);
+                });
+            });
+        };
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = ctx.run(frame_input(vec![tab]), &mut draw);
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        assert_eq!(
+            ctx.memory(|m| m.focused()),
+            Some(toggle_id.get()),
+            "the first Tab goes to the toggle"
+        );
+    }
+
+    #[test]
+    fn a_crowded_row_with_a_cut_path_settles() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let label_rect = Cell::new(Rect::NOTHING);
+        let mut draw = |c: &Context| {
+            CentralPanel::default().show(c, |ui| {
+                // Crowded: the path wants 280 pt, the row leaves less.
+                let mut narrow = narrow_ui(ui, 480.0);
+                let ui = &mut narrow;
+                SettingRow {
+                    icon: Some(Icon::Icons),
+                    title: "Icon folder",
+                    description: Some("Where your .ico files are read from."),
+                    hover: None,
+                }
+                .show(ui, |ui| {
+                    let _ = ui.add(secondary_button("Change"));
+                    label_rect.set(
+                        path_label(
+                            ui,
+                            r"C:\Users\Admin\AppData\Local\Temp\wintune-ui-36568-1795963937877448200\icons",
+                        )
+                        .rect,
+                    );
+                });
+            });
+        };
+        let mut out = ctx.run(frame_input(vec![]), &mut draw);
+        for _ in 0..20 {
+            out = ctx.run(frame_input(vec![]), &mut draw);
+        }
+        assert!(!repaints_now(&out), "the row still asks for a repaint");
+        let before = label_rect.get();
+        let _ = ctx.run(frame_input(vec![]), &mut draw);
+        assert_eq!(before, label_rect.get(), "the path still moves");
+        assert!(
+            before.width() < 250.0,
+            "the test needs a crowded row: {before:?}"
+        );
+    }
+
+    #[test]
+    fn a_setting_row_centers_its_control_on_a_one_line_title() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let toggle_rect = Cell::new(Rect::NOTHING);
+        let out = settled(&ctx, |c| {
+            CentralPanel::default().show(c, |ui| {
+                SettingRow {
+                    icon: None,
+                    title: "Pointer trails",
+                    description: None,
+                    hover: None,
+                }
+                .show(ui, |ui| {
+                    let mut on = false;
+                    toggle_rect.set(toggle(ui, &mut on).rect);
+                });
+            });
+        });
+        let title = text_center(&out, "Pointer trails").expect("title drawn");
+        let control = toggle_rect.get().center();
+        assert!(
+            (title.y - control.y).abs() <= 1.5,
+            "title at {title:?}, toggle at {control:?}"
+        );
+    }
+
+    #[test]
+    fn a_setting_row_centers_its_control_on_a_tall_text_block() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let toggle_rect = Cell::new(Rect::NOTHING);
+        let out = settled(&ctx, |c| {
+            CentralPanel::default().show(c, |ui| {
+                let mut narrow = narrow_ui(ui, 420.0);
+                let ui = &mut narrow;
+                SettingRow {
+                    icon: None,
+                    title: "Give access to",
+                    description: Some(
+                        "Shares a file or a folder with other people or apps; \
+                         this description is long enough to wrap twice.",
+                    ),
+                    hover: None,
+                }
+                .show_with_note(
+                    ui,
+                    "Visible: after restarting Explorer",
+                    "",
+                    |ui| {
+                        let mut on = false;
+                        toggle_rect.set(toggle(ui, &mut on).rect);
+                    },
+                );
+            });
+        });
+        let title = text_center(&out, "Give access to").expect("title drawn");
+        let note = text_center(&out, "Visible: after restarting Explorer").expect("note drawn");
+        let middle = (title.y + note.y) / 2.0;
+        let control = toggle_rect.get().center();
+        assert!(
+            (middle - control.y).abs() <= 4.0,
+            "text block centered at {middle}, toggle at {control:?}"
+        );
+    }
+
+    #[test]
+    fn a_crowded_setting_row_shrinks_its_controls_before_its_title() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let row_left = Cell::new(0.0_f32);
+        let dropdown_rect = Cell::new(Rect::NOTHING);
+        let field_rect = Cell::new(Rect::NOTHING);
+        let pill_rect = Cell::new(Rect::NOTHING);
+        let entries = [DropdownEntry {
+            label: "Custom…",
+            enabled: true,
+            disabled_hint: None,
+        }];
+        let out = settled(&ctx, |c| {
+            CentralPanel::default().show(c, |ui| {
+                // About what a card offers at the minimum window size.
+                let mut narrow = narrow_ui(ui, 600.0);
+                let ui = &mut narrow;
+                row_left.set(ui.max_rect().left());
+                SettingRow {
+                    icon: None,
+                    title: "Long date",
+                    description: Some("How dates are written in full."),
+                    hover: None,
+                }
+                .show(ui, |ui| {
+                    let mut selected = 0;
+                    dropdown_rect.set(dropdown(ui, "d", &mut selected, &entries, None).rect);
+                    let mut text = "ddd d MMM yyyy".to_string();
+                    field_rect.set(text_field(ui, &mut text, 80, false, None).rect);
+                    pill_rect.set(pill(ui, "Not applied", PillKind::Accent).rect);
+                });
+            });
+        });
+        let (dropdown_w, field_w) = (dropdown_rect.get().width(), field_rect.get().width());
+        assert!(
+            (DROPDOWN_MIN_WIDTH - 0.5..DROPDOWN_WIDTH - 1.0).contains(&dropdown_w),
+            "dropdown {dropdown_w} wide"
+        );
+        assert!(
+            (FIELD_MIN_WIDTH - 0.5..FIELD_WIDTH - 1.0).contains(&field_w),
+            "field {field_w} wide"
+        );
+        assert!(
+            pill_rect.get().left() >= row_left.get() + TITLE_MIN_WIDTH,
+            "the controls reach into the title's room: pill at {:?}",
+            pill_rect.get()
+        );
+        // The title stays on one line, whole.
+        let title = text_center(&out, "Long date").expect("title drawn");
+        assert!(title.x > row_left.get());
+    }
+
+    #[test]
+    fn a_setting_row_with_room_keeps_its_controls_at_their_full_width() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let dropdown_rect = Cell::new(Rect::NOTHING);
+        let entries = [DropdownEntry {
+            label: "yyyy-MM-dd",
+            enabled: true,
+            disabled_hint: None,
+        }];
+        let _ = settled(&ctx, |c| {
+            CentralPanel::default().show(c, |ui| {
+                SettingRow {
+                    icon: None,
+                    title: "Short date",
+                    description: None,
+                    hover: None,
+                }
+                .show(ui, |ui| {
+                    let mut selected = 0;
+                    dropdown_rect.set(dropdown(ui, "d", &mut selected, &entries, None).rect);
+                });
+            });
+        });
+        assert!((dropdown_rect.get().width() - DROPDOWN_WIDTH).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_dropdown_keeps_its_width_whatever_it_shows() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let rects = RefCell::new(Vec::new());
+        let entries = [
+            DropdownEntry {
+                label: "Short",
+                enabled: true,
+                disabled_hint: None,
+            },
+            DropdownEntry {
+                label: "Current: dddd d MMMM yyyy, a very long selected value (dddd d MMMM yyyy)",
+                enabled: true,
+                disabled_hint: None,
+            },
+        ];
+        let _ = ctx.run(frame_input(vec![]), |c| {
+            CentralPanel::default().show(c, |ui| {
+                for i in 0..2 {
+                    let mut selected = i;
+                    let salt = format!("d{i}");
+                    rects
+                        .borrow_mut()
+                        .push(dropdown(ui, &salt, &mut selected, &entries, None).rect);
+                }
+            });
+        });
+        for r in rects.borrow().iter() {
+            assert!((r.width() - DROPDOWN_WIDTH).abs() < 0.5, "{r:?}");
+            assert!((r.height() - BUTTON_HEIGHT).abs() < 0.5, "{r:?}");
+        }
+    }
+
     #[test]
     fn banner_reports_its_action_click() {
         let ctx = ctx_for(ThemeMode::Light);
@@ -819,6 +1170,131 @@ mod layout {
         let (selected, changed) = click_footer(item(Page::Later, "Later", false));
         assert_eq!(selected, Page::Home);
         assert!(!changed);
+    }
+
+    /// The text shape drawn for exactly `text`, with its rect on screen.
+    fn text_shape(out: &egui::FullOutput, text: &str) -> Option<(egui::Rect, bool)> {
+        fn find(shape: &egui::Shape, text: &str) -> Option<(egui::Rect, bool)> {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text() == text => {
+                    Some((t.visual_bounding_rect(), t.galley.elided))
+                }
+                egui::Shape::Vec(v) => v.iter().find_map(|s| find(s, text)),
+                _ => None,
+            }
+        }
+        out.shapes.iter().find_map(|s| find(&s.shape, text))
+    }
+
+    #[test]
+    fn a_long_nav_label_is_cut_with_an_ellipsis_before_its_badge() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let long = "Explorateur et barre des tâches, avec un libellé bien trop long";
+        let groups = vec![NavGroup {
+            title: None,
+            items: vec![NavItem {
+                badge: Some(2),
+                ..item(Page::Explorer, long, true)
+            }],
+        }];
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(920.0, 580.0),
+            )),
+            ..Default::default()
+        };
+        let draw = |c: &Context| {
+            let mut s = Page::Home;
+            nav_sidebar(c, &BRAND, &mut s, &groups, &[]);
+            CentralPanel::default().show(c, |_| {});
+        };
+        let _ = ctx.run(input(), draw);
+        let out = ctx.run(input(), draw);
+        let (label, elided) = text_shape(&out, long).expect("the label is drawn");
+        let (badge, _) = text_shape(&out, "2").expect("the badge is drawn");
+        assert!(elided, "the label is not cut");
+        assert!(
+            label.right() + 4.0 <= badge.left(),
+            "the label runs under the badge: {label:?} / {badge:?}"
+        );
+    }
+
+    #[test]
+    fn the_nav_groups_scroll_above_a_pinned_footer_at_the_minimum_size() {
+        let ctx = ctx_for(ThemeMode::Light);
+        let labels: Vec<String> = (0..14).map(|i| format!("Page {i}")).collect();
+        let groups = vec![NavGroup {
+            title: Some("Customize"),
+            items: labels
+                .iter()
+                .map(|l| item(Page::Explorer, l, true))
+                .collect(),
+        }];
+        let footer = [item(Page::Settings, "Settings", true)];
+        let input = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(920.0, 580.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let draw = |c: &Context| {
+            let mut s = Page::Home;
+            nav_sidebar(c, &BRAND, &mut s, &groups, &footer);
+            CentralPanel::default().show(c, |_| {});
+        };
+        let _ = ctx.run(input(vec![]), draw);
+        let out = ctx.run(input(vec![]), draw);
+        let (settings, _) = text_shape(&out, "Settings").expect("Settings is drawn");
+        assert!(settings.bottom() <= 580.0, "Settings is off screen");
+        // Every group row drawn is clipped above the footer.
+        let clip_of = |text: &str| {
+            out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == text => Some(c.clip_rect),
+                _ => None,
+            })
+        };
+        for l in &labels {
+            if let Some(clip) = clip_of(l) {
+                assert!(
+                    clip.bottom() <= settings.top(),
+                    "{l} may be drawn over Settings: clip {clip:?}, Settings {settings:?}"
+                );
+            }
+        }
+        // The last row is out of view, then the wheel brings it in.
+        let last = labels.last().unwrap();
+        let visible = |out: &egui::FullOutput| {
+            let (rect, _) = text_shape(out, last)?;
+            let clip = out.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == last.as_str() => Some(c.clip_rect),
+                _ => None,
+            })?;
+            Some(clip.contains_rect(rect))
+        };
+        assert_ne!(
+            visible(&out),
+            Some(true),
+            "the test needs an overflowing list"
+        );
+        let over = egui::pos2(100.0, 300.0);
+        let mut out = out;
+        for _ in 0..10 {
+            out = ctx.run(
+                input(vec![
+                    egui::Event::PointerMoved(over),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -200.0),
+                        modifiers: egui::Modifiers::default(),
+                    },
+                ]),
+                draw,
+            );
+        }
+        assert_eq!(visible(&out), Some(true), "{last} cannot be scrolled to");
     }
 
     #[test]

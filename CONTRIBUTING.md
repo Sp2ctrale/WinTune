@@ -39,6 +39,23 @@ Tests must never touch the real `HKLM` or the real `HKCU` settings.
   the code on purpose to check that the test catches it, then put the code
   back.
 
+## Screenshots
+
+To look at every page without starting the elevated binary, run the
+screenshot mode (an ignored test, so plain `cargo test` skips it):
+
+```powershell
+$env:WINTUNE_SHOTS_DIR = "C:\some\folder"   # optional, default target\screenshots
+cargo test --locked capture_every_page -- --ignored --test-threads=1
+```
+
+It opens the real window for about a minute on the same fake environment
+as the UI tests, seeded with sample data, and saves one PNG per page in
+English light, English dark, French light and English light at the minimum
+920x580 size, plus a few dialogs and states. Images are in physical pixels,
+so their size follows the display scaling (1180x760 points at 125% is
+1475x950). Leave the window alone while it runs.
+
 ## Adding a tweak or a module
 
 A tweak is one REG_DWORD value or one key under HKCU.

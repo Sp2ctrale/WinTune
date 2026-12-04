@@ -19,6 +19,96 @@ use crate::startup::{Source, StartupLock, StartupState};
 use crate::tweaks::{CustomReason, TweakGroup};
 use crate::visual_effects::{EffectId, VeFailure, VeIssue, VeProblem, VeSection};
 
+/// An action bar's count of the changes not applied yet, the same on every
+/// page.
+pub fn pending(tr: Tr, n: usize) -> String {
+    if tr.is_one(n) {
+        tr.t_args("action.pending_one", &[&n])
+    } else {
+        tr.t_args("action.pending", &[&n])
+    }
+}
+
+/// Home's File associations status: rules turned on, rules changed by
+/// another program.
+pub fn home_rules_status(tr: Tr, active: usize, changed: usize) -> String {
+    let active = if tr.is_one(active) {
+        tr.t_args("home.rules_active_one", &[&active])
+    } else {
+        tr.t_args("home.rules_active", &[&active])
+    };
+    let changed = if tr.is_one(changed) {
+        tr.t_args("home.rules_changed_one", &[&changed])
+    } else {
+        tr.t_args("home.rules_changed", &[&changed])
+    };
+    tr.t_args("home.rules_status", &[&active, &changed])
+}
+
+/// Home's Context menu status: entries, and those hidden.
+pub fn home_menu_status(tr: Tr, entries: usize, hidden: usize) -> String {
+    let entries = if tr.is_one(entries) {
+        tr.t_args("home.menu_entries_one", &[&entries])
+    } else {
+        tr.t_args("home.menu_entries", &[&entries])
+    };
+    let hidden = if tr.is_one(hidden) {
+        tr.t_args("home.menu_hidden_one", &[&hidden])
+    } else {
+        tr.t_args("home.menu_hidden", &[&hidden])
+    };
+    tr.t_args("home.menu_status", &[&entries, &hidden])
+}
+
+/// Home's Startup apps status: apps, and those turned off.
+pub fn home_startup_status(tr: Tr, apps: usize, off: usize) -> String {
+    let apps = if tr.is_one(apps) {
+        tr.t_args("home.startup_apps_one", &[&apps])
+    } else {
+        tr.t_args("home.startup_apps", &[&apps])
+    };
+    let off = if tr.is_one(off) {
+        tr.t_args("home.startup_off_one", &[&off])
+    } else {
+        tr.t_args("home.startup_off", &[&off])
+    };
+    tr.t_args("home.startup_status", &[&apps, &off])
+}
+
+/// Home's Environment variables status: variables, and folders in Path.
+pub fn home_environment_status(tr: Tr, vars: usize, folders: usize) -> String {
+    let vars = if tr.is_one(vars) {
+        tr.t_args("home.env_vars_one", &[&vars])
+    } else {
+        tr.t_args("home.env_vars", &[&vars])
+    };
+    let folders = if tr.is_one(folders) {
+        tr.t_args("home.env_folders_one", &[&folders])
+    } else {
+        tr.t_args("home.env_folders", &[&folders])
+    };
+    tr.t_args("home.environment_status", &[&vars, &folders])
+}
+
+/// History's outcome of an operation: items that succeeded, and errors
+/// when there were some.
+pub fn history_outcome(tr: Tr, ok: usize, errors: usize) -> String {
+    let ok = if tr.is_one(ok) {
+        tr.t_args("history.ok_one", &[&ok])
+    } else {
+        tr.t_args("history.ok", &[&ok])
+    };
+    if errors == 0 {
+        return ok;
+    }
+    let errors = if tr.is_one(errors) {
+        tr.t_args("history.errors_one", &[&errors])
+    } else {
+        tr.t_args("history.errors", &[&errors])
+    };
+    tr.t_args("history.ok_errors", &[&ok, &errors])
+}
+
 pub fn rule_problem(tr: Tr, p: &RuleProblem) -> String {
     match p {
         RuleProblem::InvalidExtension { ext } => tr.t_args("problem.invalid_extension", &[ext]),

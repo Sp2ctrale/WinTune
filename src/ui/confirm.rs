@@ -409,7 +409,11 @@ impl WinTuneApp {
             title: tr.t("confirm.rollback.title"),
             message: format!(
                 "{}\n\n{}\n\n{}",
-                tr.t_args("confirm.rollback.body", &[&extensions.len()]),
+                tr.plural(
+                    extensions.len(),
+                    tr.t_args("confirm.rollback.body_one", &[&extensions.len()]),
+                    tr.t_args("confirm.rollback.body", &[&extensions.len()]),
+                ),
                 extensions.join(", "),
                 tr.t("confirm.rollback.note")
             ),

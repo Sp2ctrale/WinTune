@@ -149,7 +149,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.menu_pending_count();
         let status = if pending > 0 {
-            tr.t_args("menu.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("menu.up_to_date")
         };
@@ -311,24 +311,35 @@ impl WinTuneApp {
         } else {
             None
         };
+        // The fill reaches into the card's padding, so the row's text lines
+        // up with the other cards' rows.
+        let fill_rect = rect.expand2(egui::vec2(space::S, 0.0));
         if let Some(fill) = fill {
             ui.painter()
-                .rect_filled(rect, egui::Rounding::same(kit::radius::CONTROL), fill);
+                .rect_filled(fill_rect, egui::Rounding::same(kit::radius::CONTROL), fill);
         }
         // The ring goes over the fill, so it stays visible.
         if resp.has_focus() {
             ui.painter().rect_stroke(
-                rect.shrink(1.0),
+                fill_rect.shrink(1.0),
                 egui::Rounding::same(kit::radius::CONTROL),
                 egui::Stroke::new(2.0_f32, p.accent),
             );
         }
         let mut content = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(rect.shrink2(egui::vec2(space::S, 0.0)))
+                .max_rect(rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        content.vertical(|ui| {
+        // The text block, centered on the row like a setting row's.
+        let row_height =
+            |size: f32| content.fonts(|f| f.row_height(&egui::FontId::proportional(size)));
+        let lines = if row.problem.is_some() { 2.0 } else { 1.0 };
+        let block = egui::vec2(
+            content.available_width(),
+            row_height(text_size::BODY) + lines * row_height(text_size::SECONDARY),
+        );
+        content.allocate_ui_with_layout(block, egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add(
                 egui::Label::new(
@@ -400,11 +411,7 @@ impl WinTuneApp {
                 hover: None,
             }
             .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut edited.label)
-                        .id(menu_label_id(id))
-                        .desired_width(FIELD_WIDTH),
-                );
+                ui.add(kit::field(ui, &mut edited.label, FIELD_WIDTH).id(menu_label_id(id)));
             });
 
             kit::SettingRow {
@@ -458,11 +465,7 @@ impl WinTuneApp {
                 }
                 .show(ui, |ui| {
                     browse = ui.add(secondary_button(&tr.t("menu.browse"))).clicked();
-                    let resp = ui.add(
-                        egui::TextEdit::singleline(path)
-                            .id(menu_path_id(id))
-                            .desired_width(FIELD_WIDTH),
-                    );
+                    let resp = ui.add(kit::field(ui, path, FIELD_WIDTH).id(menu_path_id(id)));
                     // Only once the box is left: trimming while typing would
                     // eat the space of "Program Files" as it is typed.
                     if resp.lost_focus() {

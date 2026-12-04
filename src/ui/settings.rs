@@ -44,10 +44,9 @@ impl WinTuneApp {
         let mut language = tr.code();
         let mut theme = self.config.theme;
         let title = tr.t("nav.settings");
-        let palette = kit::current_palette(ctx);
 
         Self::page_panel(ctx, |ui| {
-            kit::page_header(ui, &[], &title, None, |_| {});
+            kit::page_header(ui, &["WinTune", &title], &title, None, |_| {});
             egui::ScrollArea::vertical().show(ui, |ui| {
                 if let Some(e) = &self.config_error {
                     kit::banner(
@@ -64,7 +63,7 @@ impl WinTuneApp {
 
                 kit::section(ui, &tr.t("settings.appearance"), |ui| {
                     kit::SettingRow {
-                        icon: Some(kit::Icon::Settings),
+                        icon: Some(kit::Icon::Language),
                         title: &tr.t("settings.language.title"),
                         description: Some(&tr.t("settings.language.desc")),
                         hover: None,
@@ -75,7 +74,7 @@ impl WinTuneApp {
                         }
                     });
                     kit::SettingRow {
-                        icon: Some(kit::Icon::Settings),
+                        icon: Some(kit::Icon::Theme),
                         title: &tr.t("settings.theme.title"),
                         description: Some(&tr.t("settings.theme.desc")),
                         hover: None,
@@ -86,7 +85,6 @@ impl WinTuneApp {
                         }
                     });
                 });
-                ui.add_space(kit::space::L);
 
                 kit::section(ui, &tr.t("settings.associations"), |ui| {
                     kit::SettingRow {
@@ -96,19 +94,28 @@ impl WinTuneApp {
                         hover: None,
                     }
                     .show(ui, |ui| {
-                        if ui.button(tr.t("settings.browse")).clicked() {
+                        if ui
+                            .add(kit::secondary_button(&tr.t("settings.browse")))
+                            .clicked()
+                        {
                             picked.browse_editor = true;
                         }
-                        if ui.button(tr.t("settings.auto_detect")).clicked() {
+                        if ui
+                            .add(kit::secondary_button(&tr.t("settings.auto_detect")))
+                            .clicked()
+                        {
                             picked.auto_detect = true;
                         }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.config.code_executable)
+                        let path = self.config.code_executable.clone();
+                        let field = ui.add(
+                            kit::field(ui, &mut self.config.code_executable, kit::DROPDOWN_WIDTH)
                                 .hint_text("C:\\...\\Code.exe"),
                         );
+                        if !path.is_empty() {
+                            field.on_hover_text(path);
+                        }
                     });
                 });
-                ui.add_space(kit::space::L);
 
                 kit::section(ui, &tr.t("settings.icons"), |ui| {
                     kit::SettingRow {
@@ -118,20 +125,19 @@ impl WinTuneApp {
                         hover: None,
                     }
                     .show(ui, |ui| {
-                        if ui.button(tr.t("settings.change")).clicked() {
+                        if ui
+                            .add(kit::secondary_button(&tr.t("settings.change")))
+                            .clicked()
+                        {
                             picked.change_icons = true;
                         }
-                        ui.label(
-                            egui::RichText::new(&self.config.icon_source_folder)
-                                .color(palette.text_secondary),
-                        );
+                        kit::path_label(ui, &self.config.icon_source_folder);
                     });
                 });
-                ui.add_space(kit::space::L);
 
                 kit::section(ui, &tr.t("settings.system"), |ui| {
                     kit::SettingRow {
-                        icon: Some(kit::Icon::Associations),
+                        icon: Some(kit::Icon::Terminal),
                         title: &tr.t("settings.wsl.title"),
                         description: Some(&tr.t("settings.wsl.desc")),
                         hover: None,
@@ -150,12 +156,14 @@ impl WinTuneApp {
                         hover: None,
                     }
                     .show(ui, |ui| {
-                        if ui.button(tr.t("settings.refresh_explorer")).clicked() {
+                        if ui
+                            .add(kit::secondary_button(&tr.t("settings.refresh_explorer")))
+                            .clicked()
+                        {
                             picked.refresh_explorer = true;
                         }
                     });
                 });
-                ui.add_space(kit::space::L);
 
                 kit::section(ui, &tr.t("settings.data"), |ui| {
                     kit::SettingRow {
@@ -165,12 +173,14 @@ impl WinTuneApp {
                         hover: None,
                     }
                     .show(ui, |ui| {
-                        if ui.button(tr.t("settings.open_data_folder")).clicked() {
+                        if ui
+                            .add(kit::secondary_button(&tr.t("settings.open_data_folder")))
+                            .clicked()
+                        {
                             picked.open_data = true;
                         }
                     });
                 });
-                ui.add_space(kit::space::L);
 
                 kit::section(ui, &tr.t("settings.about"), |ui| {
                     ui.label(tr.t_args("settings.version", &[&APP_VERSION]));

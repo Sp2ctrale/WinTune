@@ -169,7 +169,7 @@ impl WinTuneApp {
         let tr = self.tr;
         let pending = self.mk_pending_count();
         let status = if pending > 0 {
-            tr.t_args("mk.pending", &[&pending])
+            messages::pending(tr, pending)
         } else {
             tr.t("mk.up_to_date")
         };
@@ -203,12 +203,7 @@ impl WinTuneApp {
     fn mk_search_box(&mut self, ui: &mut egui::Ui) {
         let id = polish::search_box_id(ActiveTab::MouseKeyboard).expect("search box");
         let mut search = std::mem::take(&mut self.mk_search);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .id(id)
-                .hint_text(self.tr.t("mk.search"))
-                .desired_width(kit::SEARCH_WIDTH),
-        );
+        let resp = kit::search_box(ui, id, &mut search, &self.tr.t("mk.search"));
         self.mk_search = search;
         self.focus_search_if_requested(&resp);
     }
@@ -285,7 +280,7 @@ impl WinTuneApp {
     }
 
     /// One setting: title and description on the left; then, right to left,
-    /// the control, the `…` menu and the "Not applied" pill.
+    /// the `…` menu, the control and the "Not applied" pill.
     fn mk_row(&self, ui: &mut egui::Ui, id: SettingId) -> Option<RowAction> {
         let tr = self.tr;
         let title = messages::mk_title(tr, id);
@@ -326,11 +321,15 @@ impl WinTuneApp {
             hover: None,
         }
         .show(ui, |ui| {
+            // The `…` sits in the same column on every row, then the
+            // control; the menu is drawn last, so Tab reaches the control
+            // first.
+            let slot = kit::overflow_slot(ui);
             if let Some(wanted) = self.mk_control(ui, id, shown, reason.as_deref()) {
                 action = Some(RowAction::Set(wanted));
             }
             let salt = format!("mk_{}", id.key());
-            match kit::overflow_menu(ui, &salt, &more, &more_for, &items) {
+            match kit::overflow_menu_in(ui, slot, &salt, &more, &more_for, &items) {
                 Some(0) => action = Some(RowAction::Set(Wanted::Value(default))),
                 Some(_) => action = Some(RowAction::Restore),
                 None => {}
@@ -486,7 +485,10 @@ impl WinTuneApp {
             description: Some(&description),
             hover: None,
         }
-        .show(ui, |ui| ui.add(secondary_button(&label)).clicked())
+        .show(ui, |ui| {
+            kit::overflow_slot(ui);
+            ui.add(secondary_button(&label)).clicked()
+        })
     }
 
     /// The key repeat test row: a field to type in (Windows repeats keys
@@ -503,11 +505,8 @@ impl WinTuneApp {
             hover: None,
         }
         .show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::singleline(text)
-                    .hint_text(hint)
-                    .desired_width(kit::SEARCH_WIDTH),
-            );
+            kit::overflow_slot(ui);
+            ui.add(kit::field(ui, text, kit::SEARCH_WIDTH).hint_text(hint));
         });
     }
 }
@@ -667,7 +666,7 @@ mod tests {
         let shown = texts(&mut app, &ctx);
         for want in [
             app.tr.t("mk.pill.not_applied"),
-            app.tr.t_args("mk.pending", &[&1]),
+            crate::i18n::messages::pending(app.tr, 1),
             app.tr.t("tweaks.discard"),
         ] {
             assert!(shown.contains(&want), "{want:?} not drawn: {shown:?}");

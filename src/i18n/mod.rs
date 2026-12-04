@@ -148,6 +148,25 @@ impl Tr {
         out
     }
 
+    /// Whether a count of `n` takes the singular (`_one`) form of a text in
+    /// this language: French counts 0 and 1 as singular, English only 1.
+    pub fn is_one(&self, n: usize) -> bool {
+        match self.code {
+            "fr" => n <= 1,
+            _ => n == 1,
+        }
+    }
+
+    /// `one` or `other`, the forms of a text for a count of `n` (see
+    /// [`Tr::is_one`]). Both are built by the caller with literal keys.
+    pub fn plural(&self, n: usize, one: String, other: String) -> String {
+        if self.is_one(n) {
+            one
+        } else {
+            other
+        }
+    }
+
     /// Shipped languages as (code, the language's own name): English first,
     /// then by code.
     pub fn languages() -> Vec<(&'static str, String)> {

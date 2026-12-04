@@ -906,8 +906,8 @@ Fake backend only; never a real SET (decision).
   `src/mouse_keyboard/mod.rs` lines 28 to 50).
 - The Visual effects section's "left out" sentence on menu underlines
   (`SPI_[GS]ETMENUUNDERLINES`, "not an effect") says instead that the
-  setting is owned by Accessibility keys as `keyboard_cues`, worded like
-  the `drag_full_windows` line next to it **(ruling R7)**.
+  setting is owned by Accessibility keys as `keyboard_cues`, with no link
+  (none is built in this PR) **(ruling R7)**.
 - A drift test in `src/accessibility_keys/mod.rs` like Region formats': it
   slices the `## Accessibility keys` section up to the next `## ` (CRLF
   aware) and asserts it names every id in backticks, every SET action as
@@ -974,11 +974,20 @@ records each result.
     the pointer (Conflict of 5.1, qualified bits). Result: ______
 11. With `iCtrlSpeed` 0 (as OBSERVED here), turn `mouse_modifiers` on:
     record what Ctrl does. Result: ______
-12. Read the four structures before and after an Apply of each section
-    (`STICKYKEYS` including the Windows-key bits, the `*_CONFIRMHOTKEY`,
-    `*_HOTKEYSOUND` and `*_INDICATOR` bits, the Filter Keys timings,
-    `iCtrlSpeed`): only the touched bits changed; no `OtherBitsChanged`
-    appeared. Result: ______
+12. Read-only check, from PowerShell. Before any Apply, run
+    `reg query "HKCU\Control Panel\Accessibility\StickyKeys" /v Flags`, then
+    the same for `ToggleKeys`, then `reg query "HKCU\Control
+    Panel\Accessibility\Keyboard Response" /v Flags` and the same with `/v
+    DelayBeforeAcceptance`, `/v AutoRepeatDelay`, `/v AutoRepeatRate` and `/v
+    BounceTime`, then `reg query "HKCU\Control Panel\Accessibility\MouseKeys"
+    /v Flags` and the same with `/v MaximumSpeed` and `/v TimeToMaximumSpeed`.
+    Note the values. Apply one change per section, then query again. Only the
+    bits of the changed rows may differ in each `Flags` value, and the timing
+    and speed values must not differ unless the row owns them. Then open
+    History and check that no line says "Windows changed other options"
+    (`OtherBitsChanged`). This registry layout is FOLKLORE (3.6; OBSERVED
+    here), so a value that cannot be found is not a failure of WinTune: say so
+    in the result. Result: ______
 13. Open the `.reg` of an Apply: it holds the direct values of the six
     keys of 5.5, no other subkey and no delete line. Result: ______
 
@@ -1043,7 +1052,7 @@ touches and marked **(ruling Rn)** there.
 - **R7 (controller call): registry reference, Visual effects section.**
   Its "left out" sentence on menu underlines (`SPI_[GS]ETMENUUNDERLINES`)
   is amended to say the setting is owned by Accessibility keys as
-  `keyboard_cues`, worded like the `drag_full_windows` line. (7.2.)
+  `keyboard_cues`, with no link (none is built in this PR). (7.2.)
 - **R8 (controller call): wiring the spec did not list,** all following
   Region formats: `reload_ak_store` and `request_ak_scan` in the jobs
   finish block and at boot; `screenshots.rs` `busy()` includes

@@ -1004,7 +1004,7 @@ smoothing orientation (`SPI_[GS]ETFONTSMOOTHINGORIENTATION`, RGB or BGR
 per panel, the ClearType Text Tuner's job; the pair is DOCUMENTED, RGB was
 OBSERVED on the development PC), menu underlines
 (`SPI_[GS]ETMENUUNDERLINES`, owned by Accessibility keys as
-`keyboard_cues`; this page links there), "disable
+`keyboard_cues`), "disable
 overlapped content" (`SPI_[GS]ETDISABLEOVERLAPPEDCONTENT`, a low-vision
 accessibility setting that is not in the dialog; DOCUMENTED, off on the
 development PC, OBSERVED) and "Show window contents while dragging" (`SPI_[GS]ETDRAGFULLWINDOWS`, owned
@@ -1485,7 +1485,7 @@ a catalog test pins each of them.
 
 The same two codes as `keyboard_cues` are listed as `SPI_[GS]ETMENUUNDERLINES`
 in the UI effects table of the same page. Visual effects leaves them out and
-links here.
+says that Accessibility keys owns them.
 
 Structure sizes, from the windows-sys 0.59 field lists (all members are
 32 bits): `STICKYKEYS` 8 bytes, `FILTERKEYS` 24, `TOGGLEKEYS` 8, `MOUSEKEYS` 28.
@@ -1726,15 +1726,27 @@ result next to its item. Note the starting values first (or use History's
 - [ ] 10. `mouse_modifiers` on: Ctrl speeds the keypad pointer, Shift slows it;
   `mouse_numlock` Num Lock on or off swaps the Num Lock state that moves the
   pointer (Conflict 2, qualified bits). Result: ______
-- [ ] 11. With `iCtrlSpeed` 0 (as OBSERVED here), turn `mouse_modifiers` on:
-  record what Ctrl does. Result: ______
-- [ ] 12. Read the four structures before and after an Apply of each section
-  (`STICKYKEYS` including the Windows key bits, the `*_CONFIRMHOTKEY`,
-  `*_HOTKEYSOUND` and `*_INDICATOR` bits, the Filter Keys timings,
-  `iCtrlSpeed`): only the touched bits changed; no "Windows changed other
-  options" appeared. Result: ______
-- [ ] 13. Open the `.reg` of an Apply: it holds the direct values of the six
-  keys above, no other subkey and no delete line. Result: ______
+- [ ] 11. Turn `mouse_modifiers` on and hold Ctrl while the keypad moves the
+  pointer. If Ctrl does not speed it up, note it: that is expected when
+  `iCtrlSpeed` is 0 (OBSERVED on the development PC). Result: ______
+- [ ] 12. Read-only check, from PowerShell. Before any Apply, run
+  `reg query "HKCU\Control Panel\Accessibility\StickyKeys" /v Flags`, then the
+  same for `ToggleKeys`, then `reg query "HKCU\Control Panel\Accessibility\Keyboard Response" /v Flags`
+  and the same with `/v DelayBeforeAcceptance`, `/v AutoRepeatDelay`,
+  `/v AutoRepeatRate` and `/v BounceTime`, then
+  `reg query "HKCU\Control Panel\Accessibility\MouseKeys" /v Flags` and the
+  same with `/v MaximumSpeed` and `/v TimeToMaximumSpeed`. Note the values.
+  Apply one change per section, then query again. Only the bits of the changed
+  rows may differ in each `Flags` value, and the timing and speed values must
+  not differ unless the row owns them. Then open History and check that no line
+  says "Windows changed other options". This registry layout is FOLKLORE (Learn
+  does not document it; it was OBSERVED on the development PC), so a value that
+  cannot be found is not a failure of WinTune: say so in the result.
+  Result: ______
+- [ ] 13. Open the `.reg` of an Apply, in `%ProgramData%\Wintune\reg-backups`,
+  the newest `*-accessibility-keys.reg`, in Notepad (do not double-click it: that
+  imports it). It holds the direct values of the six keys above, no other subkey
+  and no delete line. Result: ______
 
 Record anything that differs, with the step and the Windows version, before
 merging.

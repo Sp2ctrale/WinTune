@@ -38,8 +38,13 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
+      # Keep the test build only on pull requests, for one day, and never
+      # fail the job when Actions storage is full.
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
         with:
           name: WinTune-${{ github.sha }}
           path: target/release/WinTune.exe
           if-no-files-found: error
+          retention-days: 1

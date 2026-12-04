@@ -279,15 +279,6 @@ fn scenarios() -> Vec<Shot> {
             WINDOW_SIZE,
             Extra::FilterKeysConfirm,
         ),
-        // After the confirmation: the scroll stays with the page.
-        shot(
-            ActiveTab::AccessibilityKeys,
-            "en-light-end-of-page",
-            light,
-            "en",
-            WINDOW_SIZE,
-            Extra::ScrolledToEnd,
-        ),
         shot(
             ActiveTab::Home,
             "en-light-toast",
@@ -303,6 +294,16 @@ fn scenarios() -> Vec<Shot> {
             "en",
             WINDOW_SIZE,
             Extra::Confirm,
+        ),
+        // Must stay last: egui shares the scroll state of the central panel's
+        // ScrollAreas, so any shot after this one would open scrolled down.
+        shot(
+            ActiveTab::AccessibilityKeys,
+            "en-light-end-of-page",
+            light,
+            "en",
+            WINDOW_SIZE,
+            Extra::ScrolledToEnd,
         ),
     ]);
     for (i, shot) in shots.iter_mut().enumerate() {
@@ -774,6 +775,13 @@ impl Driver {
                             busy(&self.app)
                         ));
                     }
+                    if !settled && self.scroll != Scroll::Idle {
+                        // Let the next frame send PointerGone and go idle.
+                        let expired = Instant::now()
+                            .checked_sub(SCROLL_TIME)
+                            .unwrap_or_else(Instant::now);
+                        self.scroll = Scroll::Turning(expired);
+                    }
                     ctx.send_viewport_cmd(ViewportCommand::Screenshot);
                     self.phase = Phase::Capture {
                         since: Instant::now(),
@@ -1004,6 +1012,8 @@ fn the_scenarios_include_the_end_of_the_accessibility_keys_page() {
     assert_eq!(end.lang, "en");
     assert_eq!(end.size, WINDOW_SIZE);
     assert_eq!(ak.last().map(|s| s.extra), Some(Extra::ScrolledToEnd));
+    // Nothing is captured after it, so its scroll cannot leak.
+    assert_eq!(shots.last().map(|s| s.extra), Some(Extra::ScrolledToEnd));
 }
 
 /// Captures every page (see the module doc). Opens a real window for about

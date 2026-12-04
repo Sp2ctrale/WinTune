@@ -9,11 +9,13 @@
 mod backend;
 mod blocks;
 mod catalog;
+mod engine;
 mod store;
 mod validate;
 
 pub use backend::{AccessKeysApi, ApiError, SpiAccessKeys};
 pub use blocks::*;
 pub use catalog::*;
+pub use engine::*;
 pub use store::*;
 pub use validate::*;

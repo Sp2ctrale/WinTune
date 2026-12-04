@@ -268,7 +268,6 @@ impl FakeAccessKeys {
     }
 
     /// Every GET of `block` fails.
-    #[expect(dead_code, reason = "first used by the engine tests (Task 4)")]
     pub(crate) fn fail_get(&self, block: Block) {
         self.fail_get_from(block, 1);
     }
@@ -309,7 +308,6 @@ impl FakeAccessKeys {
             .insert(block, (nth, Box::new(alter)));
     }
 
-    #[expect(dead_code, reason = "first used by the scan tests (Task 4)")]
     pub(crate) fn set_ui_effects(&self, result: Result<bool, ApiError>) {
         self.lock().ui_effects = result;
     }

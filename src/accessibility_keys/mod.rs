@@ -6,10 +6,14 @@
 //! `SystemParametersInfoW` changes these settings (the registry is read for
 //! the `.reg` backup only).
 
+mod backend;
 mod blocks;
 mod catalog;
+mod store;
 mod validate;
 
+pub use backend::{AccessKeysApi, ApiError, SpiAccessKeys};
 pub use blocks::*;
 pub use catalog::*;
+pub use store::*;
 pub use validate::*;

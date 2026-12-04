@@ -92,10 +92,6 @@ const SET_FLAGS: u32 = {
 /// # Safety
 ///
 /// The type is `#[repr(C)]` and starts with a `u32` `cbSize`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first used by accessibility_keys (Task 3)")
-)]
 pub(crate) unsafe trait SpiStruct {
     /// Sets `cbSize` to the size of the structure.
     fn set_cb_size(&mut self);
@@ -122,10 +118,6 @@ impl_spi_struct!(
 
 /// A GET into a structure that carries its own size (`cbSize` and
 /// `uiParam`).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first used by accessibility_keys (Task 3)")
-)]
 pub(crate) fn spi_get_sized<T: SpiStruct>(action: u32, value: &mut T) -> Result<(), ApiError> {
     use windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
     value.set_cb_size();
@@ -149,7 +141,6 @@ pub(crate) fn spi_get_sized<T: SpiStruct>(action: u32, value: &mut T) -> Result<
 
 /// A SET of a structure that carries its own size, always
 /// `SPIF_UPDATEINIFILE | SPIF_SENDCHANGE`.
-#[expect(dead_code, reason = "first used by accessibility_keys (Task 3)")]
 pub(crate) fn spi_set_sized<T: SpiStruct>(action: u32, value: &mut T) -> Result<(), ApiError> {
     use windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
     value.set_cb_size();

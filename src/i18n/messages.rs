@@ -4,6 +4,9 @@
 //! fields.
 
 use super::Tr;
+use crate::accessibility_keys::{
+    AkFailure, AkId, AkIssue, AkProblem, AkRule, AkSection, AkValue, Block,
+};
 use crate::associations::{DriftField, DriftReason, RuleProblem};
 use crate::context_menu::{EntryProblem, EntryStatus, ExistingState, Locked, Place, RenameProblem};
 use crate::environment::{EnvProblem, EnvWarning};
@@ -742,6 +745,215 @@ pub fn rf_issue(tr: Tr, issue: &RfIssue) -> String {
     }
 }
 
+/// The title of an accessibility setting.
+pub fn ak_title(tr: Tr, id: AkId) -> String {
+    use AkId::*;
+    tr.t(match id {
+        StickyKeys => "ak.title.sticky_keys",
+        StickyShortcut => "ak.title.sticky_shortcut",
+        StickyLock => "ak.title.sticky_lock",
+        StickyTwoKeysOff => "ak.title.sticky_two_keys_off",
+        StickySound => "ak.title.sticky_sound",
+        FilterKeys => "ak.title.filter_keys",
+        FilterShortcut => "ak.title.filter_shortcut",
+        FilterBeep => "ak.title.filter_beep",
+        ToggleKeys => "ak.title.toggle_keys",
+        ToggleShortcut => "ak.title.toggle_shortcut",
+        MouseKeys => "ak.title.mouse_keys",
+        MouseShortcut => "ak.title.mouse_shortcut",
+        MouseSpeed => "ak.title.mouse_speed",
+        MouseAcceleration => "ak.title.mouse_acceleration",
+        MouseModifiers => "ak.title.mouse_modifiers",
+        MouseNumlock => "ak.title.mouse_numlock",
+        KeyboardCues => "ak.title.keyboard_cues",
+        NotificationTime => "ak.title.notification_time",
+    })
+}
+
+/// The line under an accessibility setting's title.
+pub fn ak_description(tr: Tr, id: AkId) -> String {
+    use AkId::*;
+    tr.t(match id {
+        StickyKeys => "ak.desc.sticky_keys",
+        StickyShortcut => "ak.desc.sticky_shortcut",
+        StickyLock => "ak.desc.sticky_lock",
+        StickyTwoKeysOff => "ak.desc.sticky_two_keys_off",
+        StickySound => "ak.desc.sticky_sound",
+        FilterKeys => "ak.desc.filter_keys",
+        FilterShortcut => "ak.desc.filter_shortcut",
+        FilterBeep => "ak.desc.filter_beep",
+        ToggleKeys => "ak.desc.toggle_keys",
+        ToggleShortcut => "ak.desc.toggle_shortcut",
+        MouseKeys => "ak.desc.mouse_keys",
+        MouseShortcut => "ak.desc.mouse_shortcut",
+        MouseSpeed => "ak.desc.mouse_speed",
+        MouseAcceleration => "ak.desc.mouse_acceleration",
+        MouseModifiers => "ak.desc.mouse_modifiers",
+        MouseNumlock => "ak.desc.mouse_numlock",
+        KeyboardCues => "ak.desc.keyboard_cues",
+        NotificationTime => "ak.desc.notification_time",
+    })
+}
+
+/// The title of a section of the Accessibility keys page.
+pub fn ak_section(tr: Tr, s: AkSection) -> String {
+    tr.t(match s {
+        AkSection::Sticky => "ak.section.sticky",
+        AkSection::Filter => "ak.section.filter",
+        AkSection::Toggle => "ak.section.toggle",
+        AkSection::Mouse => "ak.section.mouse",
+        AkSection::Keyboard => "ak.section.keyboard",
+    })
+}
+
+/// A structure by its section's name; the two plain values by their row's
+/// title.
+pub fn ak_block(tr: Tr, block: Block) -> String {
+    match block {
+        Block::StickyKeys => ak_section(tr, AkSection::Sticky),
+        Block::FilterKeys => ak_section(tr, AkSection::Filter),
+        Block::ToggleKeys => ak_section(tr, AkSection::Toggle),
+        Block::MouseKeys => ak_section(tr, AkSection::Mouse),
+        Block::KeyboardCues => ak_title(tr, AkId::KeyboardCues),
+        Block::MessageDuration => ak_title(tr, AkId::NotificationTime),
+    }
+}
+
+/// Milliseconds as seconds with one decimal, the separator of the UI
+/// language: "3.0 s", "3,0 s" (ruling R9).
+pub fn ak_seconds(tr: Tr, ms: u32) -> String {
+    let tenths = (u64::from(ms) + 50) / 100;
+    let number = format!("{}{}{}", tenths / 10, tr.t("ak.decimal_point"), tenths % 10);
+    tr.t_args("ak.value.seconds_short", &[&number])
+}
+
+/// A notification time: whole minutes from 60 s on, else seconds.
+pub fn ak_duration(tr: Tr, secs: u32) -> String {
+    if secs >= 60 && secs.is_multiple_of(60) {
+        let n = secs / 60;
+        if tr.is_one(n as usize) {
+            tr.t_args("ak.value.minutes_one", &[&n])
+        } else {
+            tr.t_args("ak.value.minutes", &[&n])
+        }
+    } else if tr.is_one(secs as usize) {
+        tr.t_args("ak.value.seconds_one", &[&secs])
+    } else {
+        tr.t_args("ak.value.seconds", &[&secs])
+    }
+}
+
+/// A setting's value as History and the page show it: "On", "Num Lock on",
+/// "80", "3.0 s", "5 seconds". Without an id (a key this version does not
+/// know), a flag is On / Off and a number is shown as it is.
+pub fn ak_value(tr: Tr, id: Option<AkId>, v: &AkValue) -> String {
+    match (id, *v) {
+        (Some(AkId::MouseNumlock), AkValue::Flag(true)) => tr.t("ak.value.numlock_on"),
+        (Some(AkId::MouseNumlock), AkValue::Flag(false)) => tr.t("ak.value.numlock_off"),
+        (_, AkValue::Flag(true)) => tr.t("ak.value.on"),
+        (_, AkValue::Flag(false)) => tr.t("ak.value.off"),
+        (Some(AkId::MouseAcceleration), AkValue::Number(n)) => ak_seconds(tr, n),
+        (Some(AkId::NotificationTime), AkValue::Number(n)) => ak_duration(tr, n),
+        (_, AkValue::Number(n)) => n.to_string(),
+    }
+}
+
+/// Why a wanted value may not be written.
+pub fn ak_rule(tr: Tr, rule: AkRule) -> String {
+    match rule {
+        AkRule::WrongShape => tr.t("ak.rule.wrong_shape"),
+        AkRule::OutOfRange { min, max } => tr.t_args("ak.rule.out_of_range", &[&min, &max]),
+        AkRule::NotAChoice => tr.t("ak.rule.not_a_choice"),
+    }
+}
+
+/// A setting named by its stored key: its title, else the raw key.
+fn ak_key_name(tr: Tr, key: &str) -> String {
+    match AkId::from_key(key) {
+        Some(id) => ak_title(tr, id),
+        None => key.to_string(),
+    }
+}
+
+/// Why an accessibility keys Apply or Restore was refused (nothing
+/// written).
+pub fn ak_problem(tr: Tr, p: &AkProblem) -> String {
+    match p {
+        AkProblem::Invalid { id, rule } => tr.t_args(
+            "ak.problem.invalid",
+            &[&ak_title(tr, *id), &ak_rule(tr, *rule)],
+        ),
+        AkProblem::UnknownSetting(key) => tr.t_args("ak.problem.unknown", &[&ak_key_name(tr, key)]),
+        AkProblem::Unreadable { block, code } => {
+            tr.t_args("ak.problem.unreadable", &[&ak_block(tr, *block), code])
+        }
+        AkProblem::WrongAccount { process, session } => {
+            tr.t_args("ak.problem.wrong_account", &[process, session])
+        }
+        AkProblem::AccountUnknown(why) => tr.t_args("ak.problem.account_unknown", &[why]),
+        AkProblem::NotSaved(why) => tr.t_args("ak.problem.not_saved", &[why]),
+        AkProblem::NoOriginal(key) => tr.t_args("ak.problem.no_original", &[&ak_key_name(tr, key)]),
+    }
+}
+
+/// What went wrong in an accessibility keys job after a write started. A
+/// change Windows made to other rows of the structure names each of them.
+pub fn ak_failure(tr: Tr, f: &AkFailure) -> String {
+    match f {
+        AkFailure::SetFailed { block, code } => {
+            tr.t_args("ak.failure.set", &[&ak_block(tr, *block), code])
+        }
+        AkFailure::Unreadable { block, code } => {
+            tr.t_args("ak.failure.unreadable", &[&ak_block(tr, *block), code])
+        }
+        AkFailure::Unverified { block, code } => {
+            tr.t_args("ak.failure.unverified", &[&ak_block(tr, *block), code])
+        }
+        AkFailure::Mismatch { id, wanted, read } => tr.t_args(
+            "ak.failure.mismatch",
+            &[
+                &ak_title(tr, *id),
+                &ak_value(tr, Some(*id), read),
+                &ak_value(tr, Some(*id), wanted),
+            ],
+        ),
+        AkFailure::OtherBitsChanged { block, changes } => {
+            let mut text = tr.t_args("ak.failure.other_bits_changed", &[&ak_block(tr, *block)]);
+            let rows: Vec<String> = changes
+                .rows
+                .iter()
+                .map(|(id, before, after)| {
+                    tr.t_args(
+                        "ak.failure.other_row",
+                        &[
+                            &ak_title(tr, *id),
+                            &ak_value(tr, Some(*id), after),
+                            &ak_value(tr, Some(*id), before),
+                        ],
+                    )
+                })
+                .collect();
+            if !rows.is_empty() {
+                text.push(' ');
+                text.push_str(&rows.join("; "));
+            }
+            text
+        }
+        AkFailure::HeldByUiEffects => tr.t_args(
+            "ak.failure.held_by_ui_effects",
+            &[&ak_title(tr, AkId::KeyboardCues)],
+        ),
+        AkFailure::StoreNotSaved(why) => tr.t_args("ak.failure.store", &[why]),
+    }
+}
+
+pub fn ak_issue(tr: Tr, issue: &AkIssue) -> String {
+    match issue {
+        AkIssue::Problem(p) => ak_problem(tr, p),
+        AkIssue::Failure(f) => ak_failure(tr, f),
+    }
+}
+
 /// The pill of an entry: its state in the registry.
 pub fn entry_status(tr: Tr, s: &EntryStatus) -> String {
     match s {
@@ -834,6 +1046,7 @@ pub fn history_module(tr: Tr, stored: &str) -> String {
         "Mouse & keyboard" => tr.t("history.module.mouse_keyboard"),
         "Visual effects" => tr.t("history.module.visual_effects"),
         "Region formats" => tr.t("history.module.region_formats"),
+        "Accessibility keys" => tr.t("history.module.accessibility_keys"),
         other => other.to_string(),
     }
 }

@@ -74,6 +74,12 @@ pub(super) enum ConfirmAction {
     /// Region formats (`RegionId::key` strings) whose original must be put
     /// back.
     RestoreRegionFormats(Vec<String>),
+    /// Writes the pending accessibility keys, once the user read what
+    /// turning Filter Keys on does to the keyboard.
+    ApplyAccessibilityKeysFilterOn,
+    /// Accessibility keys (`AkId::key` strings) whose original must be put
+    /// back.
+    RestoreAccessibilityKeys(Vec<String>),
 }
 
 #[derive(Debug, Clone)]
@@ -391,6 +397,60 @@ impl WinTuneApp {
         });
     }
 
+    /// Asks before an Apply that turns Filter Keys on (spec 5.7): it can
+    /// make the keyboard look dead, so the question says how long a key
+    /// must be held and how to turn it off again.
+    pub(super) fn request_apply_ak_filter_on(&mut self) {
+        let tr = self.tr;
+        self.pending_confirm = Some(Confirm {
+            title: tr.t("ak.confirm.filter_on.title"),
+            message: self.ak_filter_warning(),
+            confirm_label: tr.t("ak.confirm.filter_on.button"),
+            action: ConfirmAction::ApplyAccessibilityKeysFilterOn,
+        });
+    }
+
+    /// Asks before putting accessibility keys back to what they were before
+    /// WinTune changed them. A restore that turns Filter Keys back on adds
+    /// the Filter Keys warning (spec 5.9).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "first used by the page (Task 6)")
+    )]
+    pub(super) fn request_restore_accessibility_keys(&mut self, ids: Vec<String>) {
+        if ids.is_empty() {
+            return;
+        }
+        let tr = self.tr;
+        let named = named_list(
+            tr,
+            ids.iter().map(|key| self.ak_slot_name(key)),
+            "ak.restore_many",
+        );
+        let distinct: std::collections::BTreeSet<&String> = ids.iter().collect();
+        let message_key = if distinct.len() == 1 {
+            "ak.restore_message_one"
+        } else {
+            "ak.restore_message"
+        };
+        let mut message = tr.t_args(message_key, &[&named]);
+        let filter = crate::accessibility_keys::AkId::FilterKeys;
+        let on = crate::accessibility_keys::AkValue::Flag(true);
+        if ids.iter().any(|key| key == filter.key())
+            && self.ak_original(filter) == Some(on)
+            && self.ak_live(filter) != Some(on)
+        {
+            message.push_str("\n\n");
+            message.push_str(&self.ak_filter_warning());
+        }
+        self.pending_confirm = Some(Confirm {
+            title: tr.t("ak.restore_title"),
+            message,
+            confirm_label: tr.t("confirm.restore"),
+            action: ConfirmAction::RestoreAccessibilityKeys(ids),
+        });
+    }
+
     /// Asks before an Apply whose hides do more than remove a menu item:
     /// one line per side effect.
     pub(super) fn request_apply_menu(&mut self, warnings: &[String]) {
@@ -445,6 +505,8 @@ impl WinTuneApp {
             ConfirmAction::RestoreMouseKeyboard(ids) => self.start_mk_restore(ctx, ids),
             ConfirmAction::RestoreVisualEffects(ids) => self.start_ve_restore(ctx, ids),
             ConfirmAction::RestoreRegionFormats(ids) => self.start_rf_restore(ctx, ids),
+            ConfirmAction::ApplyAccessibilityKeysFilterOn => self.run_ak_apply(ctx),
+            ConfirmAction::RestoreAccessibilityKeys(ids) => self.start_ak_restore(ctx, ids),
         }
     }
 
@@ -1368,6 +1430,122 @@ mod tests {
 
         assert_eq!(fx.fake_region().value(ShortDate), "dd/MM/yyyy");
         assert!(!app.rf_store.has_backup("TEST\\user", "short_date"));
+    }
+
+    #[test]
+    fn a_restore_of_filter_keys_on_adds_the_warning() {
+        use crate::accessibility_keys::AkValue::Flag as AkFlag;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, &ctx);
+        let tr = app.tr;
+        // Filter Keys was on before WinTune; it is off now (the seed).
+        app.ak_store
+            .record_first("TEST\\user", "filter_keys", "x", AkFlag(true));
+        app.ak_store
+            .record_first("TEST\\user", "sticky_keys", "x", AkFlag(true));
+        let warning = app.ak_filter_warning();
+
+        app.request_restore_accessibility_keys(vec!["filter_keys".into()]);
+        let confirm = app.pending_confirm.clone().expect("asks first");
+        assert_eq!(
+            confirm.action,
+            ConfirmAction::RestoreAccessibilityKeys(vec!["filter_keys".into()])
+        );
+        assert_eq!(confirm.title, tr.t("ak.restore_title"));
+        assert_eq!(confirm.confirm_label, tr.t("confirm.restore"));
+        assert_eq!(
+            confirm.message,
+            format!(
+                "{}\n\n{warning}",
+                tr.t_args("ak.restore_message_one", &[&"Filter Keys"])
+            )
+        );
+
+        app.request_restore_accessibility_keys(vec!["sticky_keys".into()]);
+        let message = &app.pending_confirm.as_ref().unwrap().message;
+        assert!(!message.contains(&warning), "{message}");
+
+        // Filter Keys already on: nothing to warn about.
+        fx.fake_access_keys()
+            .put(crate::accessibility_keys::BlockValue::Filter {
+                flags: 0x7F,
+                wait: 1000,
+                delay: 1000,
+                repeat: 500,
+                bounce: 0,
+            });
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, &ctx);
+        app.request_restore_accessibility_keys(vec!["filter_keys".into()]);
+        let message = &app.pending_confirm.as_ref().unwrap().message;
+        assert_eq!(
+            message,
+            &tr.t_args("ak.restore_message_one", &[&"Filter Keys"])
+        );
+    }
+
+    #[test]
+    fn an_accessibility_keys_restore_reads_singular_or_counts() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        let message = |app: &WinTuneApp| app.pending_confirm.as_ref().unwrap().message.clone();
+        app.request_restore_accessibility_keys(Vec::new());
+        assert!(app.pending_confirm.is_none());
+
+        app.request_restore_accessibility_keys(vec!["mouse_speed".into()]);
+        assert_eq!(
+            message(&app),
+            "Pointer top speed: the value from before WinTune changed it will be restored."
+        );
+        app.request_restore_accessibility_keys(vec!["mouse_speed".into(), "mouse_speed".into()]);
+        assert!(
+            message(&app).contains("it will be restored"),
+            "one distinct id"
+        );
+        app.request_restore_accessibility_keys(vec!["mouse_speed".into(), "sticky".into()]);
+        assert_eq!(
+            message(&app),
+            "Pointer top speed, sticky will get back the value they had before WinTune \
+             changed them."
+        );
+        let keys = ["mouse_speed", "sticky_keys", "filter_keys", "toggle_keys"];
+        app.request_restore_accessibility_keys(keys.map(String::from).to_vec());
+        assert!(message(&app).contains("4 settings"), "{}", message(&app));
+
+        app.set_language("fr");
+        app.request_restore_accessibility_keys(vec!["mouse_speed".into()]);
+        assert_eq!(
+            message(&app),
+            "Vitesse maximale du pointeur : la valeur d'avant les changements de WinTune \
+             sera r\u{e9}tablie."
+        );
+    }
+
+    #[test]
+    fn an_accepted_accessibility_restore_runs_the_job() {
+        use crate::accessibility_keys::AkValue::Flag as AkFlag;
+        use crate::accessibility_keys::{Block, BlockValue};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.ak_store
+            .record_first("TEST\\user", "sticky_shortcut", "x", AkFlag(false));
+        app.request_restore_accessibility_keys(vec!["sticky_shortcut".into()]);
+        assert!(!app.is_busy(), "restored without confirmation");
+
+        app.resolve_confirm(&ctx, true);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(
+            fx.fake_access_keys().value(Block::StickyKeys),
+            BlockValue::Sticky { flags: 0x1FA }
+        );
+        assert!(!app.ak_store.has_backup("TEST\\user", "sticky_shortcut"));
     }
 
     #[test]

@@ -2719,4 +2719,283 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="report.restored_region_formats_one" xml:space="preserve">
     <value>{0} format restored</value>
   </data>
+  <data name="job.apply_accessibility_keys" xml:space="preserve">
+    <value>Applying accessibility keys…</value>
+  </data>
+  <data name="job.restore_accessibility_keys" xml:space="preserve">
+    <value>Restoring accessibility keys…</value>
+  </data>
+  <data name="job.name.apply_accessibility_keys" xml:space="preserve">
+    <value>Applying accessibility keys</value>
+  </data>
+  <data name="job.name.restore_accessibility_keys" xml:space="preserve">
+    <value>Restoring accessibility keys</value>
+  </data>
+  <data name="report.applied_accessibility_keys" xml:space="preserve">
+    <value>{0} settings applied</value>
+  </data>
+  <data name="report.applied_accessibility_keys_one" xml:space="preserve">
+    <value>{0} setting applied</value>
+  </data>
+  <data name="report.restored_accessibility_keys" xml:space="preserve">
+    <value>{0} settings restored</value>
+  </data>
+  <data name="report.restored_accessibility_keys_one" xml:space="preserve">
+    <value>{0} setting restored</value>
+  </data>
+  <data name="history.module.accessibility_keys" xml:space="preserve">
+    <value>Accessibility keys</value>
+  </data>
+  <data name="ak.scan_failed" xml:space="preserve">
+    <value>Could not read the accessibility settings: {0}</value>
+  </data>
+  <data name="ak.apply_blocked_invalid" xml:space="preserve">
+    <value>Fix the values marked in red first</value>
+  </data>
+  <data name="ak.section.sticky" xml:space="preserve">
+    <value>Sticky Keys</value>
+  </data>
+  <data name="ak.section.filter" xml:space="preserve">
+    <value>Filter Keys</value>
+  </data>
+  <data name="ak.section.toggle" xml:space="preserve">
+    <value>Toggle Keys</value>
+  </data>
+  <data name="ak.section.mouse" xml:space="preserve">
+    <value>Mouse Keys</value>
+  </data>
+  <data name="ak.section.keyboard" xml:space="preserve">
+    <value>Keyboard and notifications</value>
+  </data>
+  <data name="ak.title.sticky_keys" xml:space="preserve">
+    <value>Sticky Keys</value>
+  </data>
+  <data name="ak.title.sticky_shortcut" xml:space="preserve">
+    <value>Sticky Keys shortcut</value>
+  </data>
+  <data name="ak.title.sticky_lock" xml:space="preserve">
+    <value>Lock modifier keys when pressed twice</value>
+  </data>
+  <data name="ak.title.sticky_two_keys_off" xml:space="preserve">
+    <value>Turn off Sticky Keys when two keys are pressed together</value>
+  </data>
+  <data name="ak.title.sticky_sound" xml:space="preserve">
+    <value>Play a sound for modifier keys</value>
+  </data>
+  <data name="ak.title.filter_keys" xml:space="preserve">
+    <value>Filter Keys</value>
+  </data>
+  <data name="ak.title.filter_shortcut" xml:space="preserve">
+    <value>Filter Keys shortcut</value>
+  </data>
+  <data name="ak.title.filter_beep" xml:space="preserve">
+    <value>Beep when keys are pressed or accepted</value>
+  </data>
+  <data name="ak.title.toggle_keys" xml:space="preserve">
+    <value>Toggle Keys</value>
+  </data>
+  <data name="ak.title.toggle_shortcut" xml:space="preserve">
+    <value>Toggle Keys shortcut</value>
+  </data>
+  <data name="ak.title.mouse_keys" xml:space="preserve">
+    <value>Mouse Keys</value>
+  </data>
+  <data name="ak.title.mouse_shortcut" xml:space="preserve">
+    <value>Mouse Keys shortcut</value>
+  </data>
+  <data name="ak.title.mouse_speed" xml:space="preserve">
+    <value>Pointer top speed</value>
+  </data>
+  <data name="ak.title.mouse_acceleration" xml:space="preserve">
+    <value>Time to reach top speed</value>
+  </data>
+  <data name="ak.title.mouse_modifiers" xml:space="preserve">
+    <value>Ctrl speeds up, Shift slows down</value>
+  </data>
+  <data name="ak.title.mouse_numlock" xml:space="preserve">
+    <value>Keypad moves the pointer when</value>
+  </data>
+  <data name="ak.title.keyboard_cues" xml:space="preserve">
+    <value>Underline access keys</value>
+  </data>
+  <data name="ak.title.notification_time" xml:space="preserve">
+    <value>Dismiss notifications after</value>
+  </data>
+  <data name="ak.desc.sticky_keys" xml:space="preserve">
+    <value>Press Shift, Ctrl, Alt or the Windows key one at a time instead of holding them together.</value>
+  </data>
+  <data name="ak.desc.sticky_shortcut" xml:space="preserve">
+    <value>Press Shift five times to turn Sticky Keys on or off.</value>
+  </data>
+  <data name="ak.desc.sticky_lock" xml:space="preserve">
+    <value>A modifier key pressed twice stays down until you press it a third time.</value>
+  </data>
+  <data name="ak.desc.sticky_two_keys_off" xml:space="preserve">
+    <value>Sticky Keys turns off when a modifier key and another key are pressed at the same time.</value>
+  </data>
+  <data name="ak.desc.sticky_sound" xml:space="preserve">
+    <value>Plays a sound when a modifier key is pressed, locked or released.</value>
+  </data>
+  <data name="ak.desc.filter_keys" xml:space="preserve">
+    <value>Ignores brief or repeated keystrokes and slows down the repeat rate.</value>
+  </data>
+  <data name="ak.desc.filter_shortcut" xml:space="preserve">
+    <value>Hold right Shift for 8 seconds to turn Filter Keys on or off.</value>
+  </data>
+  <data name="ak.desc.filter_beep" xml:space="preserve">
+    <value>Beeps when a key is pressed and again when it is accepted.</value>
+  </data>
+  <data name="ak.desc.toggle_keys" xml:space="preserve">
+    <value>Plays a tone when Caps Lock, Num Lock or Scroll Lock is pressed.</value>
+  </data>
+  <data name="ak.desc.toggle_shortcut" xml:space="preserve">
+    <value>Hold Num Lock for 5 seconds to turn Toggle Keys on or off.</value>
+  </data>
+  <data name="ak.desc.mouse_keys" xml:space="preserve">
+    <value>Moves the pointer with the numeric keypad.</value>
+  </data>
+  <data name="ak.desc.mouse_shortcut" xml:space="preserve">
+    <value>Left Alt + left Shift + Num Lock turns Mouse Keys on or off.</value>
+  </data>
+  <data name="ak.desc.mouse_speed" xml:space="preserve">
+    <value>How fast the pointer moves once it reaches its top speed.</value>
+  </data>
+  <data name="ak.desc.mouse_acceleration" xml:space="preserve">
+    <value>How long the pointer takes to reach its top speed.</value>
+  </data>
+  <data name="ak.desc.mouse_modifiers" xml:space="preserve">
+    <value>Hold Ctrl to speed the pointer up and Shift to slow it down.</value>
+  </data>
+  <data name="ak.desc.mouse_numlock" xml:space="preserve">
+    <value>The keypad moves the pointer while Num Lock is on, or while it is off.</value>
+  </data>
+  <data name="ak.desc.keyboard_cues" xml:space="preserve">
+    <value>Always underlines the shortcut letters of menus and dialogs, not only while Alt is held.</value>
+  </data>
+  <data name="ak.desc.notification_time" xml:space="preserve">
+    <value>How long notifications stay on screen before they close.</value>
+  </data>
+  <data name="ak.value.on" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="ak.value.off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="ak.value.numlock_on" xml:space="preserve">
+    <value>Num Lock on</value>
+  </data>
+  <data name="ak.value.numlock_off" xml:space="preserve">
+    <value>Num Lock off</value>
+  </data>
+  <data name="ak.value.seconds" xml:space="preserve">
+    <value>{0} seconds</value>
+  </data>
+  <data name="ak.value.seconds_one" xml:space="preserve">
+    <value>{0} second</value>
+  </data>
+  <data name="ak.value.minutes_one" xml:space="preserve">
+    <value>{0} minute</value>
+  </data>
+  <data name="ak.value.minutes" xml:space="preserve">
+    <value>{0} minutes</value>
+  </data>
+  <data name="ak.value.seconds_short" xml:space="preserve">
+    <value>{0} s</value>
+  </data>
+  <data name="ak.decimal_point" xml:space="preserve">
+    <value>.</value>
+  </data>
+  <data name="ak.rule.wrong_shape" xml:space="preserve">
+    <value>This value has the wrong type</value>
+  </data>
+  <data name="ak.rule.out_of_range" xml:space="preserve">
+    <value>Must be between {0} and {1}</value>
+  </data>
+  <data name="ak.rule.not_a_choice" xml:space="preserve">
+    <value>Not one of the listed durations</value>
+  </data>
+  <data name="ak.problem.invalid" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="ak.problem.unknown" xml:space="preserve">
+    <value>{0} is a setting this version of WinTune does not know.</value>
+  </data>
+  <data name="ak.problem.unreadable" xml:space="preserve">
+    <value>{0}: Windows could not read these settings (error {1}).</value>
+  </data>
+  <data name="ak.problem.no_original" xml:space="preserve">
+    <value>{0}: no original value is saved.</value>
+  </data>
+  <data name="ak.problem.wrong_account" xml:space="preserve">
+    <value>WinTune runs as {0}, but {1} is signed in. Accessibility keys would be saved for the wrong account.</value>
+  </data>
+  <data name="ak.problem.account_unknown" xml:space="preserve">
+    <value>WinTune cannot tell which account is signed in ({0}), so it does not change accessibility keys.</value>
+  </data>
+  <data name="ak.problem.not_saved" xml:space="preserve">
+    <value>Nothing applied: the originals or the .reg backup could not be saved ({0}).</value>
+  </data>
+  <data name="ak.failure.set" xml:space="preserve">
+    <value>{0}: Windows refused the change (error {1}).</value>
+  </data>
+  <data name="ak.failure.unreadable" xml:space="preserve">
+    <value>{0}: not written, because WinTune could not read it again (error {1}).</value>
+  </data>
+  <data name="ak.failure.unverified" xml:space="preserve">
+    <value>{0}: WinTune could not read the settings back (error {1}).</value>
+  </data>
+  <data name="ak.failure.mismatch" xml:space="preserve">
+    <value>{0}: Windows kept {1} instead of {2}.</value>
+  </data>
+  <data name="ak.failure.other_bits_changed" xml:space="preserve">
+    <value>{0}: Windows changed other options.</value>
+  </data>
+  <data name="ak.failure.other_row" xml:space="preserve">
+    <value>{0} is now {1} (was {2})</value>
+  </data>
+  <data name="ak.failure.held_by_ui_effects" xml:space="preserve">
+    <value>{0}: Windows may keep this off while UI effects is off on the Visual effects page.</value>
+  </data>
+  <data name="ak.failure.store" xml:space="preserve">
+    <value>The change was made, but the saved originals could not be updated: {0}</value>
+  </data>
+  <data name="ak.confirm.filter_on.title" xml:space="preserve">
+    <value>Turn on Filter Keys?</value>
+  </data>
+  <data name="ak.confirm.filter_on.button" xml:space="preserve">
+    <value>Turn on Filter Keys</value>
+  </data>
+  <data name="ak.confirm.filter_on.intro" xml:space="preserve">
+    <value>The keyboard may ignore brief or repeated keystrokes.</value>
+  </data>
+  <data name="ak.confirm.filter_on.wait" xml:space="preserve">
+    <value>Keys must be held {0} before they count.</value>
+  </data>
+  <data name="ak.confirm.filter_on.delay" xml:space="preserve">
+    <value>Repeat starts after {0}.</value>
+  </data>
+  <data name="ak.confirm.filter_on.repeat" xml:space="preserve">
+    <value>Then a key repeats every {0}.</value>
+  </data>
+  <data name="ak.confirm.filter_on.bounce" xml:space="preserve">
+    <value>A key pressed again within {0} is ignored.</value>
+  </data>
+  <data name="ak.confirm.filter_on.shortcut" xml:space="preserve">
+    <value>Turn it off on this page, or hold right Shift for 8 seconds.</value>
+  </data>
+  <data name="ak.confirm.filter_on.shortcut_off" xml:space="preserve">
+    <value>The right Shift shortcut is off, so turn Filter Keys off here or in Settings.</value>
+  </data>
+  <data name="ak.restore_title" xml:space="preserve">
+    <value>Restore original settings?</value>
+  </data>
+  <data name="ak.restore_message" xml:space="preserve">
+    <value>{0} will get back the value they had before WinTune changed them.</value>
+  </data>
+  <data name="ak.restore_message_one" xml:space="preserve">
+    <value>{0}: the value from before WinTune changed it will be restored.</value>
+  </data>
+  <data name="ak.restore_many" xml:space="preserve">
+    <value>{0} settings</value>
+  </data>
 </root>

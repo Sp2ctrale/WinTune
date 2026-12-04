@@ -5,6 +5,7 @@
 //! Long operations (apply, rollback, icon pack build) run on a background
 //! thread through `jobs`, so the window never freezes.
 
+mod accessibility_keys_state;
 mod associations_tab;
 mod autosave;
 mod confirm;
@@ -43,6 +44,9 @@ mod tweaks_tab;
 mod visual_effects_state;
 mod visual_effects_tab;
 
+use crate::accessibility_keys::{
+    default_ak_store_path, AccessKeysApi, AkBackupStore, AkId, AkScan, AkValue, SpiAccessKeys,
+};
 use crate::associations::{
     default_backup_store_path, default_reg_backup_dir, load_backup_store,
     notify_shell_associations, AssocTarget, OperationReport,
@@ -189,6 +193,11 @@ pub(crate) struct AppEnv {
     pub notify_intl: Arc<dyn Fn() + Send + Sync>,
     /// Opens Windows' Region settings page; true when it opened.
     pub open_region_settings: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Reads and writes the accessibility keys. The account check and the
+    /// `.reg` source are Mouse & keyboard's (`input_account`,
+    /// `mk_reg_source`).
+    pub access_keys: Arc<dyn AccessKeysApi>,
+    pub ak_store_path: PathBuf,
 }
 
 impl AppEnv {
@@ -235,6 +244,8 @@ impl AppEnv {
             rf_store_path: default_rf_store_path(),
             notify_intl: Arc::new(broadcast_intl),
             open_region_settings: Arc::new(open_region_settings),
+            access_keys: Arc::new(SpiAccessKeys),
+            ak_store_path: default_ak_store_path(),
         }
     }
 }
@@ -329,6 +340,8 @@ pub(super) enum ReportKind {
     RestoredVisualEffects,
     AppliedRegionFormats,
     RestoredRegionFormats,
+    AppliedAccessibilityKeys,
+    RestoredAccessibilityKeys,
 }
 
 pub struct WinTuneApp {
@@ -477,6 +490,18 @@ pub struct WinTuneApp {
     rf_previews: HashMap<(PictureKind, String), Result<String, RfApiError>>,
     /// Filter typed in the Region formats page (titles).
     rf_search: String,
+    /// Original accessibility keys (accessibility-keys-backups.json).
+    ak_store: AkBackupStore,
+    /// Set when accessibility-keys-backups.json cannot be read: changes are
+    /// blocked.
+    ak_store_error: Option<LoadError>,
+    /// The structures and values as last read; `None` until the first scan
+    /// ends. Kept while a new scan runs.
+    ak_scan: Option<AkScan>,
+    ak_scan_job: Option<accessibility_keys_state::AkScanJob>,
+    ak_scan_needed: bool,
+    /// Values not applied yet, by setting.
+    ak_pending: BTreeMap<AkId, AkValue>,
     tr: Tr,
     /// The theme actually shown this frame (Light or Dark, never System):
     /// what the old palette helpers receive.
@@ -546,6 +571,8 @@ impl WinTuneApp {
         app.request_ve_scan();
         app.reload_rf_store();
         app.request_rf_scan();
+        app.reload_ak_store();
+        app.request_ak_scan();
         app
     }
 
@@ -646,6 +673,12 @@ impl WinTuneApp {
             rf_last_locale: None,
             rf_previews: HashMap::new(),
             rf_search: String::new(),
+            ak_store: AkBackupStore::default(),
+            ak_store_error: None,
+            ak_scan: None,
+            ak_scan_job: None,
+            ak_scan_needed: false,
+            ak_pending: BTreeMap::new(),
             tr,
             ui_theme,
             focus_search: false,
@@ -673,6 +706,7 @@ impl WinTuneApp {
         self.pump_mk_scan(ctx);
         self.pump_ve_scan(ctx);
         self.pump_rf_scan(ctx);
+        self.pump_ak_scan(ctx);
         self.guard_close_while_busy(ctx);
 
         // Before the nav: the dialog claims the keyboard first (it is an Area,
@@ -918,6 +952,16 @@ impl WinTuneApp {
                 count,
                 tr.t_args("report.restored_region_formats_one", n),
                 tr.t_args("report.restored_region_formats", n),
+            ),
+            ReportKind::AppliedAccessibilityKeys => tr.plural(
+                count,
+                tr.t_args("report.applied_accessibility_keys_one", n),
+                tr.t_args("report.applied_accessibility_keys", n),
+            ),
+            ReportKind::RestoredAccessibilityKeys => tr.plural(
+                count,
+                tr.t_args("report.restored_accessibility_keys_one", n),
+                tr.t_args("report.restored_accessibility_keys", n),
             ),
         };
         if let Some(first) = report.errors.first() {

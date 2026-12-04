@@ -14,6 +14,8 @@ mod store;
 mod validate;
 
 pub use backend::{AccessKeysApi, ApiError, SpiAccessKeys};
+#[cfg(test)]
+pub(crate) use backend::{AkCall, FakeAccessKeys};
 pub use blocks::*;
 pub use catalog::*;
 pub use engine::*;

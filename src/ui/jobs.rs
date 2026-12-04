@@ -3,6 +3,10 @@
 
 use super::environment_state::{EnvPending, VarKey};
 use super::{kit::ToastKind, ReportKind, WinTuneApp};
+use crate::accessibility_keys::{
+    apply_accessibility_keys, restore_accessibility_keys, AccessKeysApi, AkBackupStore, AkId,
+    AkOptions, AkReport,
+};
 use crate::associations::{
     apply_extensions, find_rule_problems, rollback_extensions, save_backup_store, ApplyOptions,
     OperationReport,
@@ -105,6 +109,16 @@ pub(super) struct RfOutcome {
     pub(super) restored: bool,
 }
 
+/// Result of an accessibility keys job, with the snapshot store after it.
+pub(super) struct AkOutcome {
+    /// The English report (History) and the issues it was written from
+    /// (translated for the toast).
+    pub(super) report: AkReport,
+    pub(super) store: AkBackupStore,
+    /// True for "restore", false for "apply".
+    pub(super) restored: bool,
+}
+
 pub(super) enum RunningJob {
     Apply(BackgroundJob<StoreOutcome>),
     Rollback(BackgroundJob<StoreOutcome>),
@@ -150,6 +164,12 @@ pub(super) enum RunningJob {
         job: BackgroundJob<RfOutcome>,
         restore: bool,
     },
+    /// An accessibility keys job: apply the pending values, or restore
+    /// originals.
+    AccessibilityKeys {
+        job: BackgroundJob<AkOutcome>,
+        restore: bool,
+    },
 }
 
 impl RunningJob {
@@ -165,6 +185,7 @@ impl RunningJob {
             RunningJob::MouseKeyboard { job, .. } => job.title(),
             RunningJob::VisualEffects { job, .. } => job.title(),
             RunningJob::RegionFormats { job, .. } => job.title(),
+            RunningJob::AccessibilityKeys { job, .. } => job.title(),
         }
     }
 
@@ -188,6 +209,8 @@ impl RunningJob {
             RunningJob::VisualEffects { .. } => "job.apply_visual_effects",
             RunningJob::RegionFormats { restore: true, .. } => "job.restore_region_formats",
             RunningJob::RegionFormats { .. } => "job.apply_region_formats",
+            RunningJob::AccessibilityKeys { restore: true, .. } => "job.restore_accessibility_keys",
+            RunningJob::AccessibilityKeys { .. } => "job.apply_accessibility_keys",
         }
     }
 
@@ -211,6 +234,8 @@ impl RunningJob {
             "job.restore_visual_effects" => "job.name.restore_visual_effects",
             "job.apply_region_formats" => "job.name.apply_region_formats",
             "job.restore_region_formats" => "job.name.restore_region_formats",
+            "job.apply_accessibility_keys" => "job.name.apply_accessibility_keys",
+            "job.restore_accessibility_keys" => "job.name.restore_accessibility_keys",
             _ => "job.name.apply_tweaks",
         }
     }
@@ -242,6 +267,10 @@ impl RunningJob {
             RunningJob::VisualEffects { .. } => Some(("Visual effects", "Apply")),
             RunningJob::RegionFormats { restore: true, .. } => Some(("Region formats", "Restore")),
             RunningJob::RegionFormats { .. } => Some(("Region formats", "Apply")),
+            RunningJob::AccessibilityKeys { restore: true, .. } => {
+                Some(("Accessibility keys", "Restore"))
+            }
+            RunningJob::AccessibilityKeys { .. } => Some(("Accessibility keys", "Apply")),
             RunningJob::BuildPak(_) => None,
         }
     }
@@ -258,6 +287,7 @@ impl RunningJob {
             RunningJob::MouseKeyboard { job, .. } => job.progress(),
             RunningJob::VisualEffects { job, .. } => job.progress(),
             RunningJob::RegionFormats { job, .. } => job.progress(),
+            RunningJob::AccessibilityKeys { job, .. } => job.progress(),
         }
     }
 }
@@ -671,6 +701,11 @@ impl WinTuneApp {
                 JobPoll::Finished(outcome) => Finished::RegionFormats(outcome),
                 JobPoll::Panicked(msg) => Finished::Panicked(msg),
             },
+            RunningJob::AccessibilityKeys { job, .. } => match job.poll() {
+                JobPoll::Running => return,
+                JobPoll::Finished(outcome) => Finished::AccessibilityKeys(outcome),
+                JobPoll::Panicked(msg) => Finished::Panicked(msg),
+            },
         };
         let title = job.title().to_string();
         let title_text = self.tr.t(job.name_key());
@@ -721,6 +756,7 @@ impl WinTuneApp {
             Finished::MouseKeyboard(outcome) => self.finish_mk_job(outcome),
             Finished::VisualEffects(outcome) => self.finish_ve_job(outcome),
             Finished::RegionFormats(outcome) => self.finish_rf_job(outcome),
+            Finished::AccessibilityKeys(outcome) => self.finish_ak_job(outcome),
             Finished::Panicked(msg) => {
                 if let Some((module, action)) = history_label {
                     // It may have written part of its changes: keep a trace.
@@ -743,6 +779,7 @@ impl WinTuneApp {
                 self.reload_mk_store();
                 self.reload_ve_store();
                 self.reload_rf_store();
+                self.reload_ak_store();
             }
         }
         // Any job may have changed the menu (or the snapshots behind it).
@@ -752,6 +789,7 @@ impl WinTuneApp {
         self.request_mk_scan();
         self.request_ve_scan();
         self.request_rf_scan();
+        self.request_ak_scan();
     }
 
     /// Why an environment change cannot start: the unreadable snapshot store
@@ -1374,6 +1412,171 @@ impl WinTuneApp {
         self.record_history("Region formats", action, &report);
     }
 
+    /// Why an accessibility keys change cannot start: the unreadable
+    /// snapshot store (which the next save would overwrite). Shown as the
+    /// toast and as the hover of the disabled Apply button.
+    pub(super) fn ak_blocked_reason(&self) -> Option<String> {
+        self.ak_store_error.as_ref().map(|e| {
+            let detail = messages::load_error(self.tr, e);
+            self.tr.t_args("tweaks.blocked", &[&detail])
+        })
+    }
+
+    /// The Apply button: refused while a pending value breaks a rule; asks
+    /// first when it would turn Filter Keys on (spec 5.7), else writes the
+    /// pending values in one background job.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "first used by the page (Task 6)")
+    )]
+    pub(super) fn start_ak_apply(&mut self, ctx: &egui::Context) {
+        if self.refuse_if_busy() {
+            return;
+        }
+        if let Some(reason) = self.ak_blocked_reason() {
+            self.notify(ToastKind::Error, reason);
+            return;
+        }
+        if self.ak_any_invalid() {
+            let text = self.tr.t("ak.apply_blocked_invalid");
+            self.notify(ToastKind::Error, text);
+            return;
+        }
+        if self.ak_changes().is_empty() {
+            return;
+        }
+        if self.ak_needs_filter_confirm() {
+            self.request_apply_ak_filter_on();
+            return;
+        }
+        self.run_ak_apply(ctx);
+    }
+
+    /// Writes the pending values, once any question is answered. Checks
+    /// again: a scan may have finished, or a job started, while the
+    /// question was open.
+    pub(super) fn run_ak_apply(&mut self, ctx: &egui::Context) {
+        if self.refuse_if_busy() {
+            return;
+        }
+        if let Some(reason) = self.ak_blocked_reason() {
+            self.notify(ToastKind::Error, reason);
+            return;
+        }
+        if self.ak_any_invalid() {
+            let text = self.tr.t("ak.apply_blocked_invalid");
+            self.notify(ToastKind::Error, text);
+            return;
+        }
+        let changes = self.ak_changes();
+        if changes.is_empty() {
+            return;
+        }
+        self.spawn_ak_job(
+            ctx,
+            false,
+            "Applying accessibility keys",
+            move |api, store, opts| apply_accessibility_keys(api, store, &changes, opts),
+        );
+    }
+
+    /// Puts the given settings (`AkId::key` strings) back to their saved
+    /// originals. Only an unreadable store stops it here: the engine refuses
+    /// a wrong account itself, before any call.
+    pub(super) fn start_ak_restore(&mut self, ctx: &egui::Context, ids: Vec<String>) {
+        if self.refuse_if_busy() {
+            return;
+        }
+        if let Some(reason) = self.ak_blocked_reason() {
+            self.notify(ToastKind::Error, reason);
+            return;
+        }
+        self.spawn_ak_job(
+            ctx,
+            true,
+            "Restoring accessibility keys",
+            move |api, store, opts| restore_accessibility_keys(api, store, &ids, opts),
+        );
+    }
+
+    /// Runs `run` on the job's worker thread: every GET and SET, the account
+    /// check, the store save and the `.reg` happen there, never on the UI
+    /// thread. The job gets the store as last loaded or as the previous job
+    /// left it.
+    fn spawn_ak_job(
+        &mut self,
+        ctx: &egui::Context,
+        restored: bool,
+        title: &'static str,
+        run: impl FnOnce(&dyn AccessKeysApi, &mut AkBackupStore, &AkOptions) -> AkReport
+            + Send
+            + 'static,
+    ) {
+        let env = self.env.clone();
+        let mut store = self.ak_store.clone();
+        let user = self.env.user_label.clone();
+        let job = BackgroundJob::spawn(title, repaint(ctx), move |sink| {
+            let progress = |done: usize, total: usize, label: &str| sink.report(done, total, label);
+            let reg_source = (env.mk_reg_source)();
+            let opts = AkOptions {
+                user,
+                store_path: env.ak_store_path.clone(),
+                reg_backup_dir: env.reg_backup_dir.clone(),
+                reg_source: &reg_source,
+                account: &*env.input_account,
+                progress: &progress,
+            };
+            let report = run(&*env.access_keys, &mut store, &opts);
+            AkOutcome {
+                report,
+                store,
+                restored,
+            }
+        });
+        self.job = Some(RunningJob::AccessibilityKeys {
+            job,
+            restore: restored,
+        });
+    }
+
+    fn finish_ak_job(&mut self, outcome: AkOutcome) {
+        self.ak_store = outcome.store;
+        let AkReport { report, issues } = outcome.report;
+        // A clean apply did everything asked. After a refused or partial one
+        // the values stay, so Apply can be tried again; the next scan drops
+        // those the live values already match.
+        if !outcome.restored && report.errors.is_empty() {
+            self.ak_pending.clear();
+        }
+        // A value for a restored setting was picked over the value the
+        // restore replaced: kept, Apply would undo the restore.
+        if outcome.restored {
+            for key in &report.succeeded {
+                if let Some(id) = AkId::from_key(key) {
+                    self.ak_pending.remove(&id);
+                }
+            }
+        }
+        // The toast shows the issues in the UI language; History keeps the
+        // English lines.
+        let tr = self.tr;
+        let shown = OperationReport {
+            succeeded: report.succeeded.clone(),
+            removed: report.removed.clone(),
+            errors: issues.iter().map(|i| messages::ak_issue(tr, i)).collect(),
+            warnings: report.warnings.clone(),
+            reg_backup_file: report.reg_backup_file.clone(),
+        };
+        let kind = if outcome.restored {
+            ReportKind::RestoredAccessibilityKeys
+        } else {
+            ReportKind::AppliedAccessibilityKeys
+        };
+        self.show_report(kind, &shown);
+        let action = if outcome.restored { "Restore" } else { "Apply" };
+        self.record_history("Accessibility keys", action, &report);
+    }
+
     fn finish_startup_job(&mut self, outcome: StartupOutcome) {
         self.startup_store = outcome.store;
         // A clean apply did everything asked. After a refused or partial
@@ -1423,6 +1626,7 @@ enum Finished {
     MouseKeyboard(MkOutcome),
     VisualEffects(VeOutcome),
     RegionFormats(RfOutcome),
+    AccessibilityKeys(AkOutcome),
     Panicked(String),
 }
 
@@ -3263,6 +3467,364 @@ mod tests {
         assert!(app.last_notice().contains("failed unexpectedly"));
     }
 
+    fn scanned_ak_app(fx: &TempIcons, ctx: &egui::Context) -> WinTuneApp {
+        let mut app = fx.app(ctx);
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, ctx);
+        assert!(app.ak_scan.as_ref().is_some_and(|s| s.account_ok()));
+        app
+    }
+
+    #[test]
+    fn an_accessibility_apply_writes_logs_and_clears_pending() {
+        use crate::accessibility_keys::AkId::StickyShortcut;
+        use crate::accessibility_keys::AkValue::Flag;
+        use crate::accessibility_keys::{Block, BlockValue};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.set_ak_wanted(StickyShortcut, Flag(false));
+
+        app.start_ak_apply(&ctx);
+        assert!(app.pending_confirm.is_none(), "no confirmation");
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(
+            fx.fake_access_keys().value(Block::StickyKeys),
+            BlockValue::Sticky { flags: 0x1FA }
+        );
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Accessibility keys", "Apply")
+        );
+        assert!(last.errors.is_empty(), "{:?}", last.errors);
+        assert!(app.ak_pending.is_empty());
+        assert!(app.ak_store.has_backup("TEST\\user", "sticky_shortcut"));
+        let files = reg_files(&app);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0]
+            .to_string_lossy()
+            .ends_with("-accessibility-keys.reg"));
+        assert!(
+            app.last_notice().starts_with("1 setting applied"),
+            "{}",
+            app.last_notice()
+        );
+    }
+
+    #[test]
+    fn an_accessibility_apply_with_nothing_pending_starts_nothing() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.start_ak_apply(&ctx);
+        assert!(!app.is_busy());
+        assert!(app.pending_confirm.is_none());
+        assert_eq!(fx.fake_access_keys().sets(), []);
+    }
+
+    #[test]
+    fn turning_filter_keys_on_asks_first_and_cancel_writes_nothing() {
+        use super::super::confirm::ConfirmAction;
+        use crate::accessibility_keys::AkId::{FilterKeys, MouseKeys};
+        use crate::accessibility_keys::AkValue::Flag;
+        use crate::accessibility_keys::{Block, BlockValue};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.set_ak_wanted(FilterKeys, Flag(true));
+
+        app.start_ak_apply(&ctx);
+        let confirm = app.pending_confirm.clone().expect("asks first");
+        assert_eq!(
+            confirm.action,
+            ConfirmAction::ApplyAccessibilityKeysFilterOn
+        );
+        assert_eq!(confirm.title, app.tr.t("ak.confirm.filter_on.title"));
+        assert_eq!(confirm.message, app.ak_filter_warning());
+        assert_eq!(
+            confirm.confirm_label,
+            app.tr.t("ak.confirm.filter_on.button")
+        );
+        assert!(!app.is_busy(), "applied before the answer");
+
+        app.resolve_confirm(&ctx, false);
+        assert!(!app.is_busy());
+        assert_eq!(fx.fake_access_keys().sets(), []);
+        assert_eq!(app.ak_pending.get(&FilterKeys), Some(&Flag(true)), "kept");
+
+        app.start_ak_apply(&ctx);
+        assert!(app.pending_confirm.is_some(), "asks again");
+        app.resolve_confirm(&ctx, true);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(
+            fx.fake_access_keys().value(Block::FilterKeys),
+            BlockValue::Filter {
+                flags: 0x7F,
+                wait: 1000,
+                delay: 1000,
+                repeat: 500,
+                bounce: 0
+            }
+        );
+        assert!(app.ak_pending.is_empty());
+
+        // Turning another feature on asks nothing.
+        run_until_ak_scanned(&mut app, &ctx);
+        app.set_ak_wanted(MouseKeys, Flag(true));
+        app.start_ak_apply(&ctx);
+        assert!(app.pending_confirm.is_none());
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+    }
+
+    #[test]
+    fn an_invalid_accessibility_choice_blocks_apply_with_the_red_reason() {
+        use crate::accessibility_keys::AkId::{MouseSpeed, StickyShortcut};
+        use crate::accessibility_keys::AkValue::{Flag, Number};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.set_ak_wanted(StickyShortcut, Flag(false));
+        app.set_ak_wanted(MouseSpeed, Number(361));
+        let calls = fx.fake_access_keys().calls().len();
+
+        app.start_ak_apply(&ctx);
+        assert!(!app.is_busy());
+        assert_eq!(app.last_notice(), app.tr.t("ak.apply_blocked_invalid"));
+
+        // The confirmed path re-checks too.
+        app.notify(ToastKind::Info, "marker");
+        app.run_ak_apply(&ctx);
+        assert!(!app.is_busy());
+        assert_eq!(app.last_notice(), app.tr.t("ak.apply_blocked_invalid"));
+
+        assert_eq!(
+            fx.fake_access_keys().calls().len(),
+            calls,
+            "the backend was called"
+        );
+        assert!(reg_files(&app).is_empty(), ".reg written");
+        assert_eq!(app.ak_pending.len(), 2, "the choices are kept");
+    }
+
+    #[test]
+    fn a_partial_accessibility_apply_keeps_the_choice_and_translates_the_toast() {
+        use crate::accessibility_keys::AkId::{FilterBeep, StickyShortcut};
+        use crate::accessibility_keys::AkValue::Flag;
+        use crate::accessibility_keys::{AkFailure, Block, BlockValue};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.set_language("fr");
+        app.set_ak_wanted(StickyShortcut, Flag(false));
+        app.set_ak_wanted(FilterBeep, Flag(false));
+        fx.fake_access_keys().fail_set(Block::StickyKeys);
+
+        app.start_ak_apply(&ctx);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+        run_until_ak_scanned(&mut app, &ctx);
+
+        assert_eq!(
+            fx.fake_access_keys().value(Block::StickyKeys),
+            BlockValue::Sticky { flags: 0x1FE }
+        );
+        assert_eq!(app.ak_pending.get(&StickyShortcut), Some(&Flag(false)));
+        assert!(!app.ak_pending.contains_key(&FilterBeep), "applied");
+        let refused = AkFailure::SetFailed {
+            block: Block::StickyKeys,
+            code: 5,
+        };
+        let french = crate::i18n::messages::ak_failure(app.tr, &refused);
+        let english = crate::i18n::messages::ak_failure(crate::i18n::Tr::english(), &refused);
+        assert_ne!(french, english);
+        assert!(app.last_notice().contains(&french), "{}", app.last_notice());
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Accessibility keys", "Apply")
+        );
+        assert_eq!(
+            last.errors,
+            ["Sticky Keys: Windows refused the change (error 5)"]
+        );
+    }
+
+    #[test]
+    fn a_restore_keeps_other_rows_pending_and_unwritten() {
+        use crate::accessibility_keys::AkId::{StickyLock, StickySound};
+        use crate::accessibility_keys::AkValue::Flag;
+        use crate::accessibility_keys::BlockValue;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.ak_store
+            .record_first("TEST\\user", "sticky_sound", "x", Flag(true));
+        // The sound was turned off since.
+        fx.fake_access_keys()
+            .put(BlockValue::Sticky { flags: 0x1BE });
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, &ctx);
+        app.set_ak_wanted(StickyLock, Flag(false));
+        app.set_ak_wanted(StickySound, Flag(true));
+        assert_eq!(app.ak_pending.len(), 2);
+
+        app.start_ak_restore(&ctx, vec!["sticky_sound".into()]);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(
+            fx.fake_access_keys().sets(),
+            [BlockValue::Sticky { flags: 0x1FE }],
+            "only the original, the lock bit untouched"
+        );
+        assert_eq!(
+            app.ak_pending,
+            std::collections::BTreeMap::from([(StickyLock, Flag(false))])
+        );
+        assert!(!app.ak_store.has_backup("TEST\\user", "sticky_sound"));
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Accessibility keys", "Restore")
+        );
+        assert!(last.errors.is_empty(), "{:?}", last.errors);
+        assert!(reg_files(&app).is_empty(), "no .reg for a restore");
+        assert!(
+            app.last_notice().starts_with("1 setting restored"),
+            "{}",
+            app.last_notice()
+        );
+    }
+
+    #[test]
+    fn an_unreadable_accessibility_store_blocks_apply_and_restore() {
+        use crate::accessibility_keys::AkId::StickyShortcut;
+        use crate::accessibility_keys::AkValue::Flag;
+        use crate::accessibility_keys::{Block, BlockValue};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.set_ak_wanted(StickyShortcut, Flag(false));
+        assert_eq!(app.ak_pending_count(), 1);
+        app.ak_store_error = Some(corrupt("accessibility-keys-backups.json", "bad json"));
+        assert!(app.ak_blocked_reason().is_some());
+        let calls = fx.fake_access_keys().calls().len();
+
+        app.start_ak_apply(&ctx);
+        assert!(!app.is_busy());
+        assert!(
+            app.last_notice().starts_with("Changes are blocked"),
+            "{}",
+            app.last_notice()
+        );
+
+        app.notify(ToastKind::Info, "marker");
+        app.run_ak_apply(&ctx);
+        assert!(!app.is_busy());
+        assert!(app.last_notice().starts_with("Changes are blocked"));
+
+        app.notify(ToastKind::Info, "marker");
+        app.start_ak_restore(&ctx, vec!["sticky_shortcut".into()]);
+        assert!(!app.is_busy());
+        assert!(
+            app.last_notice().starts_with("Changes are blocked"),
+            "{}",
+            app.last_notice()
+        );
+        assert_eq!(
+            fx.fake_access_keys().calls().len(),
+            calls,
+            "the backend was called"
+        );
+        assert!(!app.env.ak_store_path.exists(), "store written");
+        assert!(reg_files(&app).is_empty(), ".reg written");
+
+        // The same apply runs once the store is readable again.
+        app.ak_store_error = None;
+        app.start_ak_apply(&ctx);
+        assert!(app.is_busy());
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(
+            fx.fake_access_keys().value(Block::StickyKeys),
+            BlockValue::Sticky { flags: 0x1FA }
+        );
+    }
+
+    #[test]
+    fn an_accessibility_restore_from_history_as_the_wrong_account_is_refused() {
+        use crate::accessibility_keys::AkId::StickyShortcut;
+        use crate::accessibility_keys::AkValue::Flag;
+        use crate::accessibility_keys::{AccountCheck, Block, BlockValue};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.set_ak_wanted(StickyShortcut, Flag(false));
+        app.start_ak_apply(&ctx);
+        run_until_idle(&mut app, &ctx);
+        let applied = BlockValue::Sticky { flags: 0x1FA };
+        assert_eq!(fx.fake_access_keys().value(Block::StickyKeys), applied);
+        fx.set_account(AccountCheck::Different {
+            process: "PC\\Admin".into(),
+            session: "PC\\Ana".into(),
+        });
+        let sets = fx.fake_access_keys().sets().len();
+
+        app.start_ak_restore(&ctx, vec!["sticky_shortcut".into()]);
+        assert!(app.is_busy(), "{}", app.last_notice());
+        run_until_idle(&mut app, &ctx);
+
+        assert_eq!(fx.fake_access_keys().value(Block::StickyKeys), applied);
+        assert_eq!(fx.fake_access_keys().sets().len(), sets, "a SET was made");
+        assert!(app.ak_store.has_backup("TEST\\user", "sticky_shortcut"));
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Accessibility keys", "Restore")
+        );
+        assert!(
+            last.errors.iter().any(|e| e.contains("runs as PC\\Admin")),
+            "{:?}",
+            last.errors
+        );
+    }
+
+    #[test]
+    fn a_panicking_accessibility_job_is_logged_and_reloads_the_store() {
+        use crate::accessibility_keys::AkId::StickyShortcut;
+        use crate::accessibility_keys::AkValue::Flag;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned_ak_app(&fx, &ctx);
+        app.ak_store_error = Some(corrupt("accessibility-keys-backups.json", "sentinel"));
+        app.set_ak_wanted(StickyShortcut, Flag(false));
+        let calls = fx.fake_access_keys().calls().len();
+        app.job = Some(RunningJob::AccessibilityKeys {
+            job: BackgroundJob::spawn(
+                "Applying accessibility keys",
+                || {},
+                |_| -> AkOutcome { panic!("boom") },
+            ),
+            restore: false,
+        });
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(app.ak_store_error, None);
+        // The values may have changed: they are read again.
+        run_until_ak_scanned(&mut app, &ctx);
+        assert!(fx.fake_access_keys().calls().len() > calls, "no rescan");
+        assert_eq!(app.ak_pending_count(), 1);
+        let last = app.history.first().expect("history entry");
+        assert_eq!(
+            (last.module.as_str(), last.action.as_str()),
+            ("Accessibility keys", "Apply")
+        );
+        assert!(app.last_notice().contains("failed unexpectedly"));
+    }
+
     #[test]
     fn every_job_title_key_exists_in_english() {
         let tr = crate::i18n::Tr::english();
@@ -3302,6 +3864,10 @@ mod tests {
             "job.restore_region_formats",
             "job.name.apply_region_formats",
             "job.name.restore_region_formats",
+            "job.apply_accessibility_keys",
+            "job.restore_accessibility_keys",
+            "job.name.apply_accessibility_keys",
+            "job.name.restore_accessibility_keys",
         ] {
             assert_ne!(tr.t(key), key);
         }

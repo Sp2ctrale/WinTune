@@ -696,7 +696,7 @@ The binary is not code-signed yet, so SmartScreen may warn on first launch.
   operation history. Still to do: a diff preview before applying, and config
   import/export.
 - **Customization modules**: Explorer & Taskbar, Start & Privacy, Context
-  menu, Startup apps and Environment variables are built on the snapshot engine, and Mouse & keyboard, Visual effects and Region formats on the
+  menu, Startup apps and Environment variables are built on the snapshot engine, and Mouse & keyboard, Visual effects, Region formats and Accessibility keys on the
   Windows settings API with their own snapshot stores. More can follow, built on the same
   snapshot and rollback ideas.
 - **Phase 4**: the release workflow (draft releases from tags) is done. Still to do: an installer and code signing.

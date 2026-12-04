@@ -436,8 +436,18 @@ impl WinTuneApp {
             && self.ak_original(filter) == Some(on)
             && self.ak_live(filter) != Some(on)
         {
+            // The shortcut Windows will have after this restore: its original
+            // when the job restores it, else the live value. A pending value
+            // is never written by a restore, so it does not count.
+            let shortcut_id = crate::accessibility_keys::AkId::FilterShortcut;
+            let shortcut = ids
+                .iter()
+                .any(|key| key == shortcut_id.key())
+                .then(|| self.ak_original(shortcut_id))
+                .flatten()
+                .or_else(|| self.ak_live(shortcut_id));
             message.push_str("\n\n");
-            message.push_str(&self.ak_filter_warning());
+            message.push_str(&self.ak_filter_warning_for(shortcut));
         }
         self.pending_confirm = Some(Confirm {
             title: tr.t("ak.restore_title"),
@@ -1481,6 +1491,84 @@ mod tests {
             message,
             &tr.t_args("ak.restore_message_one", &[&"Filter Keys"])
         );
+    }
+
+    /// The restore warning names the right Shift shortcut only when Windows
+    /// will have it on after the restore: the original of `filter_shortcut`
+    /// when the job restores it, else its live value. A pending value never
+    /// counts (a restore does not write it), and unknown reads as off.
+    #[test]
+    fn the_restore_warning_names_the_shortcut_windows_will_have() {
+        use crate::accessibility_keys::{AkId::FilterShortcut, AkValue::Flag as AkFlag};
+        use crate::accessibility_keys::{Block, BlockValue};
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let fake = fx.fake_access_keys();
+        let mut app = fx.app(&ctx);
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, &ctx);
+        let tr = app.tr;
+        let shortcut = tr.t("ak.confirm.filter_on.shortcut");
+        let shortcut_off = tr.t("ak.confirm.filter_on.shortcut_off");
+        let both = || vec!["filter_keys".to_string(), "filter_shortcut".to_string()];
+        let message = |app: &WinTuneApp| app.pending_confirm.as_ref().unwrap().message.clone();
+        let user = "TEST\\user";
+        // Filter Keys was on before WinTune; it is off now (the seed, whose
+        // shortcut is live on).
+        app.ak_store
+            .record_first(user, "filter_keys", "x", AkFlag(true));
+
+        // The shortcut row restored to off: the job turns it off.
+        app.ak_store
+            .record_first(user, "filter_shortcut", "x", AkFlag(false));
+        app.request_restore_accessibility_keys(both());
+        let text = message(&app);
+        assert!(text.ends_with(&shortcut_off), "restored off: {text}");
+        assert!(!text.contains(&shortcut), "restored off: {text}");
+
+        // Not in the restore, live on, pending off: the live value counts.
+        app.set_ak_wanted(FilterShortcut, AkFlag(false));
+        app.request_restore_accessibility_keys(vec!["filter_keys".into()]);
+        let text = message(&app);
+        assert!(text.ends_with(&shortcut), "live on, pending off: {text}");
+        app.discard_ak_changes();
+
+        // The shortcut row restored to on, while it is live off.
+        fake.put(BlockValue::Filter {
+            flags: 0x7A,
+            wait: 1000,
+            delay: 1000,
+            repeat: 500,
+            bounce: 0,
+        });
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, &ctx);
+        app.ak_store.forget(user, "filter_shortcut");
+        app.ak_store
+            .record_first(user, "filter_shortcut", "x", AkFlag(true));
+        app.request_restore_accessibility_keys(both());
+        let text = message(&app);
+        assert!(text.ends_with(&shortcut), "restored on: {text}");
+
+        // Not in the restore, live off, pending on: still off afterwards.
+        app.set_ak_wanted(FilterShortcut, AkFlag(true));
+        app.request_restore_accessibility_keys(vec!["filter_keys".into()]);
+        let text = message(&app);
+        assert!(
+            text.ends_with(&shortcut_off),
+            "live off, pending on: {text}"
+        );
+        assert!(!text.contains(&shortcut), "live off, pending on: {text}");
+        app.discard_ak_changes();
+
+        // The live value unknown, the row not in the restore: the off line.
+        fake.fail_get(Block::FilterKeys);
+        app.request_ak_scan();
+        run_until_ak_scanned(&mut app, &ctx);
+        app.request_restore_accessibility_keys(vec!["filter_keys".into()]);
+        let text = message(&app);
+        assert!(text.ends_with(&shortcut_off), "live unknown: {text}");
+        assert!(!text.contains(&shortcut), "live unknown: {text}");
     }
 
     #[test]

@@ -2980,7 +2980,7 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
     <value>Une touche pressée de nouveau dans les {0} est ignorée.</value>
   </data>
   <data name="ak.confirm.filter_on.shortcut" xml:space="preserve">
-    <value>Désactivez-les sur cette page, ou maintenez Maj droite 8 secondes.</value>
+    <value>Désactivez les touches filtres sur cette page, ou maintenez Maj droite 8 secondes.</value>
   </data>
   <data name="ak.confirm.filter_on.shortcut_off" xml:space="preserve">
     <value>Le raccourci Maj droite est désactivé : désactivez les touches filtres ici ou dans Paramètres.</value>

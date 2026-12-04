@@ -520,8 +520,8 @@ mod tests {
         assert!(!HistoryFilter::VisualEffects.matches("Region formats"));
 
         let label = app.tr.t("history.module.region_formats");
-        // A window wide enough for the ten chips, the last of which is
-        // otherwise reached by scrolling the chip row.
+        // A window wide enough for the eleven chips, so the Region formats
+        // chip is not hidden behind the chip row's scroll.
         fn wide(events: Vec<egui::Event>) -> RawInput {
             RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(

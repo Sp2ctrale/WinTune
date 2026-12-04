@@ -162,12 +162,18 @@ impl WinTuneApp {
             && self.ak_live(AkId::FilterKeys) == Some(AkValue::Flag(false))
     }
 
+    /// The Filter Keys warning of an Apply: the shortcut as the page shows it
+    /// (pending, else live) is what Windows will have after the Apply.
+    pub(super) fn ak_filter_warning(&self) -> String {
+        self.ak_filter_warning_for(self.ak_display(AkId::FilterShortcut))
+    }
+
     /// The Filter Keys warning (spec 5.7, ruling R3): the generic line, the
     /// timings the last scan read (the bounce time alone when it is set,
     /// else each of wait, delay and repeat that is not 0), then how to turn
-    /// it off: the right Shift shortcut when it is shown on, else this page
-    /// or Settings (also when it is unknown).
-    pub(super) fn ak_filter_warning(&self) -> String {
+    /// it off: the right Shift shortcut when `shortcut` (its value after the
+    /// job) is on, else this page or Settings (also when it is unknown).
+    pub(super) fn ak_filter_warning_for(&self, shortcut: Option<AkValue>) -> String {
         let tr = self.tr;
         let mut lines = vec![tr.t("ak.confirm.filter_on.intro")];
         let timings = self
@@ -200,7 +206,7 @@ impl WinTuneApp {
                 }
             }
         }
-        if self.ak_display(AkId::FilterShortcut) == Some(AkValue::Flag(true)) {
+        if shortcut == Some(AkValue::Flag(true)) {
             lines.push(tr.t("ak.confirm.filter_on.shortcut"));
         } else {
             lines.push(tr.t("ak.confirm.filter_on.shortcut_off"));
@@ -556,6 +562,24 @@ mod tests {
         assert!(text.contains("1,0 s"), "{text}");
         assert!(text.contains("0,5 s"), "{text}");
         assert!(!text.contains("1.0 s"), "{text}");
+    }
+
+    /// The shortcut line names the feature it turns off: after the timing
+    /// lines, a bare "it" / "les" would read as "the keys" (T5-M1).
+    #[test]
+    fn the_shortcut_line_names_filter_keys() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = scanned(&fx, &ctx);
+        assert_eq!(
+            app.tr.t("ak.confirm.filter_on.shortcut"),
+            "Turn Filter Keys off on this page, or hold right Shift for 8 seconds."
+        );
+        app.set_language("fr");
+        assert_eq!(
+            app.tr.t("ak.confirm.filter_on.shortcut"),
+            "D\u{e9}sactivez les touches filtres sur cette page, ou maintenez Maj droite 8 secondes."
+        );
     }
 
     #[test]

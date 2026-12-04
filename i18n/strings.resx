@@ -2981,7 +2981,7 @@ Restoring the original puts the choice back, but Windows protects it with a hash
     <value>A key pressed again within {0} is ignored.</value>
   </data>
   <data name="ak.confirm.filter_on.shortcut" xml:space="preserve">
-    <value>Turn it off on this page, or hold right Shift for 8 seconds.</value>
+    <value>Turn Filter Keys off on this page, or hold right Shift for 8 seconds.</value>
   </data>
   <data name="ak.confirm.filter_on.shortcut_off" xml:space="preserve">
     <value>The right Shift shortcut is off, so turn Filter Keys off here or in Settings.</value>

@@ -80,12 +80,101 @@ pub(crate) fn spi_get<T>(action: u32, out: &mut T) -> Result<(), ApiError> {
     }
 }
 
+/// The `fWinIni` flags of every SET.
+const SET_FLAGS: u32 = {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPIF_SENDCHANGE, SPIF_UPDATEINIFILE};
+    SPIF_UPDATEINIFILE | SPIF_SENDCHANGE
+};
+
+/// A structure `SystemParametersInfoW` takes by pointer with its size in
+/// `uiParam`.
+///
+/// # Safety
+///
+/// The type is `#[repr(C)]` and starts with a `u32` `cbSize`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "first used by accessibility_keys (Task 3)")
+)]
+pub(crate) unsafe trait SpiStruct {
+    /// Sets `cbSize` to the size of the structure.
+    fn set_cb_size(&mut self);
+}
+
+macro_rules! impl_spi_struct {
+    ($($t:ty),+) => {$(
+        // SAFETY: a `#[repr(C)]` windows-sys structure whose first field
+        // is the `u32` `cbSize`.
+        unsafe impl SpiStruct for $t {
+            fn set_cb_size(&mut self) {
+                self.cbSize = std::mem::size_of::<Self>() as u32;
+            }
+        }
+    )+};
+}
+
+impl_spi_struct!(
+    windows_sys::Win32::UI::Accessibility::STICKYKEYS,
+    windows_sys::Win32::UI::Accessibility::FILTERKEYS,
+    windows_sys::Win32::UI::Accessibility::TOGGLEKEYS,
+    windows_sys::Win32::UI::Accessibility::MOUSEKEYS
+);
+
+/// A GET into a structure that carries its own size (`cbSize` and
+/// `uiParam`).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "first used by accessibility_keys (Task 3)")
+)]
+pub(crate) fn spi_get_sized<T: SpiStruct>(action: u32, value: &mut T) -> Result<(), ApiError> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
+    value.set_cb_size();
+    // SAFETY: `value` is a live, writable `T` whose `cbSize` was just set
+    // (SpiStruct contract) and uiParam is its size, as the action requires;
+    // fWinIni 0 writes nothing to the profile.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            action,
+            std::mem::size_of::<T>() as u32,
+            (value as *mut T).cast(),
+            0,
+        )
+    };
+    if ok == 0 {
+        Err(last_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// A SET of a structure that carries its own size, always
+/// `SPIF_UPDATEINIFILE | SPIF_SENDCHANGE`.
+#[expect(dead_code, reason = "first used by accessibility_keys (Task 3)")]
+pub(crate) fn spi_set_sized<T: SpiStruct>(action: u32, value: &mut T) -> Result<(), ApiError> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
+    value.set_cb_size();
+    // SAFETY: `value` is a live `T` whose `cbSize` was just set (SpiStruct
+    // contract) and uiParam is its size, as the action requires; it
+    // outlives the call.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            action,
+            std::mem::size_of::<T>() as u32,
+            (value as *mut T).cast(),
+            SET_FLAGS,
+        )
+    };
+    if ok == 0 {
+        Err(last_error())
+    } else {
+        Ok(())
+    }
+}
+
 /// One SET, always `SPIF_UPDATEINIFILE | SPIF_SENDCHANGE`.
 pub(crate) fn spi_set(call: SetCall) -> Result<(), ApiError> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
-    };
-    let flags = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
+    let flags = SET_FLAGS;
     let ok = match call {
         // SAFETY: this action takes its value in uiParam and ignores
         // pvParam, so a null pointer is never dereferenced.
@@ -131,6 +220,60 @@ pub(crate) fn spi_set(call: SetCall) -> Result<(), ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use windows_sys::Win32::UI::Accessibility::{FILTERKEYS, MOUSEKEYS, STICKYKEYS, TOGGLEKEYS};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETFILTERKEYS, SPI_GETMOUSEKEYS, SPI_GETSTICKYKEYS, SPI_GETTOGGLEKEYS,
+    };
+
+    #[test]
+    fn accessibility_structs_have_their_documented_sizes() {
+        assert_eq!(std::mem::size_of::<STICKYKEYS>(), 8);
+        assert_eq!(std::mem::size_of::<FILTERKEYS>(), 24);
+        assert_eq!(std::mem::size_of::<TOGGLEKEYS>(), 8);
+        assert_eq!(std::mem::size_of::<MOUSEKEYS>(), 28);
+    }
+
+    #[test]
+    fn set_cb_size_writes_the_size() {
+        // SAFETY: all-zero is a valid value for these plain integer structs.
+        let mut s: STICKYKEYS = unsafe { std::mem::zeroed() };
+        s.set_cb_size();
+        assert_eq!(s.cbSize as usize, std::mem::size_of::<STICKYKEYS>());
+        // SAFETY: as above.
+        let mut f: FILTERKEYS = unsafe { std::mem::zeroed() };
+        f.set_cb_size();
+        assert_eq!(f.cbSize as usize, std::mem::size_of::<FILTERKEYS>());
+        // SAFETY: as above.
+        let mut t: TOGGLEKEYS = unsafe { std::mem::zeroed() };
+        t.set_cb_size();
+        assert_eq!(t.cbSize as usize, std::mem::size_of::<TOGGLEKEYS>());
+        // SAFETY: as above.
+        let mut m: MOUSEKEYS = unsafe { std::mem::zeroed() };
+        m.set_cb_size();
+        assert_eq!(m.cbSize as usize, std::mem::size_of::<MOUSEKEYS>());
+    }
+
+    #[test]
+    fn every_real_sized_get_returns_its_size() {
+        // `spi_get_sized` writes `cbSize` itself, so the `cbSize` assertions
+        // prove little; the `Ok(())` (Windows accepted `uiParam` = size) is
+        // the check that matters. Read only: never a SET.
+        // SAFETY (all four): all-zero is a valid value for these structs.
+        let mut s: STICKYKEYS = unsafe { std::mem::zeroed() };
+        assert_eq!(spi_get_sized(SPI_GETSTICKYKEYS, &mut s), Ok(()));
+        assert_eq!(s.cbSize as usize, std::mem::size_of::<STICKYKEYS>());
+        let mut f: FILTERKEYS = unsafe { std::mem::zeroed() };
+        assert_eq!(spi_get_sized(SPI_GETFILTERKEYS, &mut f), Ok(()));
+        assert_eq!(f.cbSize as usize, std::mem::size_of::<FILTERKEYS>());
+        let mut t: TOGGLEKEYS = unsafe { std::mem::zeroed() };
+        assert_eq!(spi_get_sized(SPI_GETTOGGLEKEYS, &mut t), Ok(()));
+        assert_eq!(t.cbSize as usize, std::mem::size_of::<TOGGLEKEYS>());
+        let mut m: MOUSEKEYS = unsafe { std::mem::zeroed() };
+        assert_eq!(spi_get_sized(SPI_GETMOUSEKEYS, &mut m), Ok(()));
+        assert_eq!(m.cbSize as usize, std::mem::size_of::<MOUSEKEYS>());
+    }
+
     #[test]
     fn animation_info_is_eight_bytes() {
         assert_eq!(

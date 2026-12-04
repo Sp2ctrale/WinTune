@@ -4,8 +4,9 @@ Date: 2026-12-04. Status: design approved by delegation. The owner delegated
 every choice to the controller, whose decisions (`ak-decisions.md`) are
 binding and are restated here without change. Every call this spec makes
 that the decisions do not cover is marked **(spec call)**, with what it
-costs if it is wrong. A decision that disagrees with a DOCUMENTED fact is
-kept and carries a **Conflict:** note. Evidence:
+costs if it is wrong. The ten builder-check rulings are controller calls,
+listed in 9.1 and marked **(ruling Rn)** where they apply. A decision that
+disagrees with a DOCUMENTED fact is kept and carries a **Conflict:** note. Evidence:
 `recon-accessibility-keys.md`, each claim tagged DOCUMENTED / OBSERVED /
 FOLKLORE, summarised in section 3, plus the Learn pages fetched for this
 spec and two read-only observations made for it on this machine (3.8).
@@ -365,7 +366,9 @@ with Settings.
   restored but not chosen)**; the label shows the raw number, no unit
   (Learn gives none).
 - **`mouse_acceleration`:** `kit::slider` 1000..=5000, step 100, labelled
-  in seconds with one decimal ("3.0 s") **(spec call; cost: cosmetic)**.
+  in seconds with one decimal ("3.0 s") **(spec call; cost: cosmetic)**,
+  the decimal separator per UI language: "3.0 s" in English, "3,0 s" in
+  French **(ruling R9)**.
 - A live slider value off a step or outside the range is shown as it is in
   the label until the slider is moved (the slider clamps its display only),
   as Visual effects **(spec call)**.
@@ -379,6 +382,9 @@ with Settings.
   only while the feature is off (3.5), so options are settable while the
   feature is off. The only documented dependency is `iCtrlSpeed` on
   `MKF_MODIFIERS`, and `iCtrlSpeed` is not a row.
+- **No gating on `*_AVAILABLE` (ruling R10):** a feature whose
+  `*_AVAILABLE` bit reads clear keeps its rows enabled; turning it on
+  then comes back as a `Mismatch` in the report, which is the signal.
 
 ### 5.3 Writing a structure (read-modify-write)
 
@@ -470,8 +476,19 @@ snapshot follows 5.5 step 7. Cost: none.
 `keyboard_cues` readback differs, WinTune reads `SPI_GETUIEFFECTS`
 (0x103E); when that reads FALSE the failure is `HeldByUiEffects` ("Windows
 may keep this off while UI effects is off on the Visual effects page")
-instead of `Mismatch`, and the snapshot is kept. Cost: one extra GET on a
+instead of `Mismatch`, and the snapshot is kept. When that
+`SPI_GETUIEFFECTS` GET itself fails, WinTune cannot tell held from
+mismatch: the failure is `Unverified` and the snapshot is kept, as Visual
+effects' `held_or_mismatch` does **(ruling R2)**. Cost: one extra GET on a
 failure path; checklist item 7.
+
+**Keyboard cues snapshot while UI effects is off (ruling R1).** The
+`keyboard_cues` snapshot is taken from the step-3 read like every other
+row, with no special case, even when UI effects is live off and the GET
+might read a masked off (the case Visual effects' ruling T3-C1 guards).
+Cost if wrong: a cosmetic preference restored to off instead of on;
+checklist item 7 detects it, and a follow-up would add the Visual
+effects-style guard.
 
 ### 5.5 Apply (engine order)
 
@@ -485,6 +502,7 @@ or companions):
    `Unreadable { block, code }` and refuses.
 4. **Snapshot on first touch:** `record_first(user, id, now, live
    AkValue)` from the step-3 read; an existing snapshot is kept as it is.
+   `keyboard_cues` included, whatever UI effects reads **(ruling R1)**.
 5. **Save** `accessibility-keys-backups.json` (failure: `NotSaved`,
    in-memory store restored, nothing written), then the `.reg`:
    `sysparams::export_values(reg_source, &[r"Control Panel\Accessibility",
@@ -569,6 +587,13 @@ had that value; cost: if Windows refuses it, the restore reports
   s"; otherwise "A key pressed again within {bounce} s is ignored". Cost:
   two strings; the timings may be stale if a hot key changed them since the
   scan (the confirm is a warning, not a guarantee).
+- **Zero timings (ruling R3):** with `iBounceMSec` 0, each of the three
+  clauses (held `{wait}`, repeat starts after `{delay}`, then every
+  `{repeat}`) whose value is 0 is left out, so the text never reads "held
+  0 s"; when all three are 0, only the generic line "The keyboard may
+  ignore brief or repeated keystrokes" is shown. The clauses are separate
+  strings joined by the page. With `iBounceMSec` non-zero, the bounce
+  clause is shown as above.
 - **The shortcut line (spec call):** with `filter_shortcut` pending, else
   live, off, the line reads "The right Shift shortcut is off, so turn
   Filter Keys off here or in Settings" instead. Cost: one string.
@@ -595,7 +620,11 @@ had that value; cost: if Windows refuses it, the restore reports
   `mouse_shortcut` pending off; nothing is written until Apply. Its hover
   text says the features themselves stay as they are (decision). Rows
   already off get no pending value; locked rows (failed scan GET) are
-  skipped **(spec call, as Region formats; cost: none)**. The preset does
+  skipped **(spec call, as Region formats; cost: none)**. "Already off"
+  means the shown value (pending, else live): for each shortcut row shown
+  on and not locked, the wanted value becomes off, and when off equals
+  the live value the pending entry is removed, so a pending "on" over a
+  live off is cleared **(ruling R5)**. The preset does
   not touch `*_CONFIRMHOTKEY` (preserved), unlike Learn's games sample
   (3.5): with the hot key off the prompt cannot appear.
 
@@ -618,7 +647,8 @@ A background job like the other scans: at startup, on page open and after
 each job, never while a job runs. It returns `AkScan { blocks, account }`:
 one GET of each of the four structures and the two values, and the account
 check. A failed GET locks every row of that structure or value (control
-disabled, error on hover). The scan keeps the whole structures, which the
+disabled, error on hover), and the scan drops the pending choices of the
+rows it locks, as Region formats does **(ruling R6)**. The scan keeps the whole structures, which the
 Filter Keys confirmation reads (5.7). No `WM_SETTINGCHANGE` listener
 **(spec call, as Visual effects; cost: a change made by a hot key or in
 Settings while WinTune is open shows at the next scan)**.
@@ -715,6 +745,10 @@ trait AccessKeysApi: Send + Sync {
   Vec<String>)` and `ConfirmAction::ApplyAccessibilityKeysFilterOn`
   **(spec call: the second name)**, the search-box id, the shell tests
   that draw every page.
+- **Also wired, as Region formats (ruling R8):** `reload_ak_store` and
+  `request_ak_scan` at boot and in the jobs finish block next to the other
+  modules' reloads and scans (the block already calls `request_mk_scan`,
+  so the Mouse & keyboard rescan of 5.5 needs no code of its own).
 
 ### 5.13 History and Home
 
@@ -723,8 +757,8 @@ trait AccessKeysApi: Send + Sync {
   a Saved originals group (`OriginalsModule::AccessibilityKeys`), one row
   per snapshot named by the setting's title and described "Original: {0},
   saved on {1}", the value as on the page: "On" / "Off", "Num Lock on" /
-  "Num Lock off", the speed number, "3.0 s", "5 seconds" **(spec call:
-  formats; cost: cosmetic)**. Item and group restore run the restore job
+  "Num Lock off", the speed number, "3.0 s" ("3,0 s" in French, ruling
+  R9), "5 seconds" **(spec call: formats; cost: cosmetic)**. Item and group restore run the restore job
   (5.9).
 - **Home tile (decision):** "{0} accessibility settings changed by
   WinTune" / "1 accessibility setting changed by WinTune", this user's
@@ -751,7 +785,11 @@ translated in `i18n/messages.rs`; report detail lines stay English.
   shortcut, shortcut off, button), `ak.note.filter_shortcut_off`,
   `ak.rule.*`, `ak.problem.*`, `ak.failure.*` (including
   `other_bits_changed` and `held_by_ui_effects`), `ak.banner.wrong_account`,
-  `mk.open_accessibility_keys`.
+  `mk.open_accessibility_keys`, and the toast keys
+  `report.applied_accessibility_keys`,
+  `report.applied_accessibility_keys_one`,
+  `report.restored_accessibility_keys` and
+  `report.restored_accessibility_keys_one` **(ruling R8)**.
 - `messages.rs`: `ak_title`, `ak_description`, `ak_section`, `ak_value`,
   `ak_rule`, `ak_problem`, `ak_failure`, `ak_issue`; `history_module` and
   `history_action` learn "Accessibility keys".
@@ -842,7 +880,11 @@ Fake backend only; never a real SET (decision).
   (the four structures and the two values); checks `cbSize` came back as
   sent, `mouse_speed` and `mouse_acceleration` in their documented ranges
   when Mouse Keys data is present, and `notification_time` at least 1;
-  never `set`; `#[ignore]` if CI's session makes it flaky.
+  never `set`. **(ruling R4)** `BlockValue` has no `cbSize`, so the
+  `cbSize` check calls `spi_get_sized` directly on the four windows-sys
+  structures (`cbSize == size_of` each), and the range checks go through
+  the trait-level GETs of `SpiAccessKeys`. Not `#[ignore]`d, as Mouse &
+  keyboard's real GET test; `#[ignore]` only if CI shows it flaky.
 
 ### 7.2 Docs and drift test
 
@@ -862,6 +904,10 @@ Fake backend only; never a real SET (decision).
   Filter Keys" becomes "Accessibility keys owns Filter Keys" (decision);
   its drift test does not check that sentence (OBSERVED,
   `src/mouse_keyboard/mod.rs` lines 28 to 50).
+- The Visual effects section's "left out" sentence on menu underlines
+  (`SPI_[GS]ETMENUUNDERLINES`, "not an effect") says instead that the
+  setting is owned by Accessibility keys as `keyboard_cues`, worded like
+  the `drag_full_windows` line next to it **(ruling R7)**.
 - A drift test in `src/accessibility_keys/mod.rs` like Region formats': it
   slices the `## Accessibility keys` section up to the next `## ` (CRLF
   aware) and asserts it names every id in backticks, every SET action as
@@ -881,6 +927,11 @@ Fake backend only; never a real SET (decision).
 - One extra scenario, `en-light-filter-keys-confirm`, an `Extra` variant
   that sets `filter_keys` pending on and presses Apply, to capture the 5.7
   dialog **(spec call; cost: one shot)**.
+- **(ruling R8)** `busy()` also waits for `ak_scan_needed ||
+  ak_scan_job.is_some()`; `Driver::setup` removes the `filter_keys`
+  pending value and the confirmation that extra leaves behind, as it does
+  for `rf_pending`; `add_pending_changes` adds one pending Accessibility
+  keys choice, so the plain shots show a "Not applied" pill.
 - File numbers shift (they are assigned in order); the count check of the
   capture (`expected = shots.len()`) follows by itself. The page also joins
   the French drawing test (decision).
@@ -906,8 +957,12 @@ records each result.
    originals; the group is empty. Result: ______
 6. Change two rows, Apply, sign out and in: WinTune and Settings still show
    them. Restore them. Result: ______
-7. Turn UI effects off on the Visual effects page, then turn keyboard cues
-   on here: record whether the readback holds (no failure) or reports
+7. Turn UI effects off on the Visual effects page. Before any write here,
+   record what this page shows for "Underline access keys" and what
+   Settings shows for it; turn UI effects back on and compare (ruling R1:
+   a masked off read while UI effects is off would make the snapshot
+   wrong). Then, with UI effects off again, turn keyboard cues on here:
+   record whether the readback holds (no failure) or reports
    `HeldByUiEffects`. Restore both. Result: ______
 8. `notification_time` 30 s, Apply: Settings > Accessibility > Visual
    effects > "Dismiss notifications after this amount of time" shows 30
@@ -948,5 +1003,58 @@ items 8 to 12.
 
 ### 9.1 Builder-check rulings
 
-None yet. Rulings from the builder check are recorded here and written
-into the text where they apply, marked **(ruling Rn)**.
+The builder check (`ak-builder-check.md`) found no BLOCKING item and ten
+MINOR ones. The controller ruled on each (the owner delegated every
+choice); each ruling is a **controller call**, written into the section it
+touches and marked **(ruling Rn)** there.
+
+- **R1 (controller call): `keyboard_cues` snapshot while UI effects is
+  live off.** The spec is followed literally: the snapshot comes from the
+  step-3 read, with no special case like Visual effects' ruling T3-C1.
+  Checklist item 7 is extended to record, before any write and with UI
+  effects off, what the page and Settings show for "Underline access
+  keys", then compare them once UI effects is back on. Cost if wrong: a
+  cosmetic preference restored to off instead of on; checklist item 7
+  detects it and a follow-up adds the Visual effects-style guard. (5.4,
+  5.5 step 4, 7.4 item 7.)
+- **R2 (controller call): `SPI_GETUIEFFECTS` fails on the
+  `HeldByUiEffects` path.** The failure is `Unverified` and the snapshot
+  is kept, as Visual effects' `held_or_mismatch` does when the master GET
+  fails. (5.4.)
+- **R3 (controller call): Filter Keys confirmation with zero timings.**
+  With `iBounceMSec` 0, each of the wait, delay and repeat clauses whose
+  value is 0 is left out; when all three are 0, only the generic line "the
+  keyboard may ignore brief or repeated keystrokes" is shown. With
+  `iBounceMSec` non-zero, the bounce clause is shown, as before. (5.7.)
+- **R4 (controller call): the real read-only test.** One test calls the
+  sized GET helper (`spi_get_sized`) directly on the four windows-sys
+  structures and checks `cbSize` came back equal to `size_of` each; the
+  range checks go through the trait-level GETs. Not `#[ignore]`d (Mouse &
+  keyboard's real GET test runs in CI); marked `#[ignore]` only if CI
+  shows it flaky. (7.1.)
+- **R5 (controller call): "rows already off" in the preset.** The preset
+  uses the shown value (pending, else live). For each shortcut row shown
+  on and not locked, the wanted value becomes off; when that equals the
+  live value, the pending entry is removed (so a pending "on" over a live
+  off is cleared). (5.8.)
+- **R6 (controller call): pending choices of a row a later scan locks.**
+  A scan drops the pending choices of rows that became locked
+  (unreadable), as Region formats does. (5.10.)
+- **R7 (controller call): registry reference, Visual effects section.**
+  Its "left out" sentence on menu underlines (`SPI_[GS]ETMENUUNDERLINES`)
+  is amended to say the setting is owned by Accessibility keys as
+  `keyboard_cues`, worded like the `drag_full_windows` line. (7.2.)
+- **R8 (controller call): wiring the spec did not list,** all following
+  Region formats: `reload_ak_store` and `request_ak_scan` in the jobs
+  finish block and at boot; `screenshots.rs` `busy()` includes
+  `ak_scan_needed || ak_scan_job.is_some()`; `Driver::setup` clears the
+  `filter_keys` pending value and the confirmation left by the
+  `en-light-filter-keys-confirm` extra; the toast keys
+  `report.applied_accessibility_keys[_one]` and
+  `report.restored_accessibility_keys[_one]` in both `.resx` files;
+  `add_pending_changes` adds one pending Accessibility keys choice so the
+  plain shots show a "Not applied" pill. (5.12, 5.14, 7.3.)
+- **R9 (controller call): decimal seconds.** "3,0 s" in French, "3.0 s"
+  in English: the number is formatted per UI language. (5.2, 5.13.)
+- **R10 (controller call): `*_AVAILABLE` clear.** No gating on the
+  `*_AVAILABLE` bits; a `Mismatch` report is the signal. (5.2.)

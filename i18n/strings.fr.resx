@@ -2997,4 +2997,43 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   <data name="ak.restore_many" xml:space="preserve">
     <value>{0} paramètres</value>
   </data>
+  <data name="nav.accessibility_keys" xml:space="preserve">
+    <value>Touches d'accessibilité</value>
+  </data>
+  <data name="ak.subtitle" xml:space="preserve">
+    <value>Touches rémanentes, filtres, bascules et souris, avec leurs raccourcis, chacune avec une annulation.</value>
+  </data>
+  <data name="ak.header_note" xml:space="preserve">
+    <value>Les changements s'appliquent quand vous cliquez sur Appliquer et sont conservés à la déconnexion.</value>
+  </data>
+  <data name="ak.preset.shortcuts_off" xml:space="preserve">
+    <value>Désactiver tous les raccourcis</value>
+  </data>
+  <data name="ak.preset.shortcuts_off_hover" xml:space="preserve">
+    <value>Seulement les raccourcis : les fonctions restent telles quelles.</value>
+  </data>
+  <data name="ak.current" xml:space="preserve">
+    <value>Actuel : {0}</value>
+  </data>
+  <data name="ak.pill.not_applied" xml:space="preserve">
+    <value>Non appliqué</value>
+  </data>
+  <data name="ak.note.filter_shortcut_off" xml:space="preserve">
+    <value>Les touches filtres sont activées : sans ce raccourci, désactivez-les depuis cette page ou Paramètres.</value>
+  </data>
+  <data name="ak.search" xml:space="preserve">
+    <value>Rechercher un réglage</value>
+  </data>
+  <data name="ak.scanning" xml:space="preserve">
+    <value>Lecture de vos paramètres d'accessibilité…</value>
+  </data>
+  <data name="ak.no_match" xml:space="preserve">
+    <value>Aucun paramètre ne correspond à votre recherche.</value>
+  </data>
+  <data name="ak.up_to_date" xml:space="preserve">
+    <value>Tous les changements sont appliqués</value>
+  </data>
+  <data name="ak.nothing_to_apply" xml:space="preserve">
+    <value>Rien à appliquer</value>
+  </data>
 </root>

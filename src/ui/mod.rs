@@ -6,6 +6,7 @@
 //! thread through `jobs`, so the window never freezes.
 
 mod accessibility_keys_state;
+mod accessibility_keys_tab;
 mod associations_tab;
 mod autosave;
 mod confirm;
@@ -265,12 +266,13 @@ pub(crate) enum ActiveTab {
     MouseKeyboard,
     VisualEffects,
     RegionFormats,
+    AccessibilityKeys,
 }
 
 impl ActiveTab {
     /// Every page that can be opened, in navigation order (the tests walk it).
     #[cfg(test)]
-    pub(crate) const ALL: [ActiveTab; 13] = [
+    pub(crate) const ALL: [ActiveTab; 14] = [
         ActiveTab::Home,
         ActiveTab::Associations,
         ActiveTab::Tweaks,
@@ -281,6 +283,7 @@ impl ActiveTab {
         ActiveTab::MouseKeyboard,
         ActiveTab::VisualEffects,
         ActiveTab::RegionFormats,
+        ActiveTab::AccessibilityKeys,
         ActiveTab::Gallery,
         ActiveTab::History,
         ActiveTab::Settings,
@@ -299,6 +302,7 @@ impl ActiveTab {
             ActiveTab::MouseKeyboard => Some("Mouse & keyboard"),
             ActiveTab::VisualEffects => Some("Visual effects"),
             ActiveTab::RegionFormats => Some("Region formats"),
+            ActiveTab::AccessibilityKeys => Some("Accessibility keys"),
             ActiveTab::Home | ActiveTab::Gallery | ActiveTab::History | ActiveTab::Settings => None,
         }
     }
@@ -317,6 +321,7 @@ impl ActiveTab {
                 | ActiveTab::MouseKeyboard
                 | ActiveTab::VisualEffects
                 | ActiveTab::RegionFormats
+                | ActiveTab::AccessibilityKeys
         )
     }
 }
@@ -502,6 +507,8 @@ pub struct WinTuneApp {
     ak_scan_needed: bool,
     /// Values not applied yet, by setting.
     ak_pending: BTreeMap<AkId, AkValue>,
+    /// Filter typed in the Accessibility keys page (titles).
+    ak_search: String,
     tr: Tr,
     /// The theme actually shown this frame (Light or Dark, never System):
     /// what the old palette helpers receive.
@@ -679,6 +686,7 @@ impl WinTuneApp {
             ak_scan_job: None,
             ak_scan_needed: false,
             ak_pending: BTreeMap::new(),
+            ak_search: String::new(),
             tr,
             ui_theme,
             focus_search: false,
@@ -735,6 +743,7 @@ impl WinTuneApp {
             ActiveTab::MouseKeyboard => self.show_mouse_keyboard_tab(ctx),
             ActiveTab::VisualEffects => self.show_visual_effects_tab(ctx),
             ActiveTab::RegionFormats => self.show_region_formats_tab(ctx),
+            ActiveTab::AccessibilityKeys => self.show_accessibility_keys_tab(ctx),
         }
 
         self.toasts.show(ctx, &self.tr.t("toast.clear_all"));

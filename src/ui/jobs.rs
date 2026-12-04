@@ -1425,10 +1425,6 @@ impl WinTuneApp {
     /// The Apply button: refused while a pending value breaks a rule; asks
     /// first when it would turn Filter Keys on (spec 5.7), else writes the
     /// pending values in one background job.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn start_ak_apply(&mut self, ctx: &egui::Context) {
         if self.refuse_if_busy() {
             return;

@@ -1,10 +1,52 @@
 //! Small UX helpers shared by the tabs: Ctrl+F to the current tab's search
 //! box, and the reason shown on a disabled button.
 
-use super::{ActiveTab, WinTuneApp};
+use super::{kit, ActiveTab, WinTuneApp};
 use crate::i18n::messages;
 use crate::persist::LoadError;
-use eframe::egui;
+use eframe::egui::{self, RichText};
+use kit::text_size;
+
+/// `query` is trimmed and lower case; empty matches everything.
+pub(crate) fn title_matches(query: &str, title: &str) -> bool {
+    query.is_empty() || title.to_lowercase().contains(query)
+}
+
+pub(crate) fn secondary_line(ui: &mut egui::Ui, text: &str) {
+    let p = kit::current_palette(ui.ctx());
+    ui.label(
+        RichText::new(text)
+            .size(text_size::SECONDARY)
+            .color(p.text_secondary),
+    );
+}
+
+pub(crate) fn note_line(ui: &mut egui::Ui, text: &str) {
+    let p = kit::current_palette(ui.ctx());
+    ui.label(
+        RichText::new(text)
+            .size(text_size::BODY)
+            .color(p.text_secondary),
+    );
+}
+
+/// `kit::segmented`, greyed out and showing `reason` on hover while one is
+/// given (as on Visual effects). Whether the user picked another option.
+pub(crate) fn segmented_with_reason<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    value: &mut T,
+    options: &[(T, &str)],
+    reason: Option<&str>,
+) -> bool {
+    let resp = ui
+        .add_enabled_ui(reason.is_none(), |ui| kit::segmented(ui, value, options))
+        .inner;
+    let resp = match reason {
+        Some(reason) => resp.on_disabled_hover_text(reason),
+        None => resp,
+    };
+    resp.changed()
+}
 
 /// Stable ids of the search boxes, so focus can be requested on them.
 pub(super) fn search_box_id(tab: ActiveTab) -> Option<egui::Id> {
@@ -18,6 +60,7 @@ pub(super) fn search_box_id(tab: ActiveTab) -> Option<egui::Id> {
         ActiveTab::MouseKeyboard => Some(egui::Id::new("search_mouse_keyboard")),
         ActiveTab::VisualEffects => Some(egui::Id::new("search_visual_effects")),
         ActiveTab::RegionFormats => Some(egui::Id::new("search_region_formats")),
+        ActiveTab::AccessibilityKeys => Some(egui::Id::new("search_accessibility_keys")),
         ActiveTab::Home | ActiveTab::History | ActiveTab::Settings => None,
     }
 }

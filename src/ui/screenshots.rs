@@ -226,6 +226,7 @@ fn slug(page: ActiveTab) -> &'static str {
         ActiveTab::MouseKeyboard => "mouse-keyboard",
         ActiveTab::VisualEffects => "visual-effects",
         ActiveTab::RegionFormats => "region-formats",
+        ActiveTab::AccessibilityKeys => "accessibility-keys",
         ActiveTab::Gallery => "icons",
         ActiveTab::History => "history",
         ActiveTab::Settings => "settings",

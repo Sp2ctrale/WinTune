@@ -413,10 +413,6 @@ impl WinTuneApp {
     /// Asks before putting accessibility keys back to what they were before
     /// WinTune changed them. A restore that turns Filter Keys back on adds
     /// the Filter Keys warning (spec 5.9).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn request_restore_accessibility_keys(&mut self, ids: Vec<String>) {
         if ids.is_empty() {
             return;

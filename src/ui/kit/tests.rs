@@ -342,12 +342,13 @@ fn icon_ordinal(i: Icon) -> usize {
         Language => 25,
         Theme => 26,
         Terminal => 27,
+        Accessibility => 28,
     }
 }
 
 #[test]
 fn icon_all_lists_every_variant_once() {
-    assert_eq!(Icon::ALL.len(), 28);
+    assert_eq!(Icon::ALL.len(), 29);
     for (n, i) in Icon::ALL.iter().enumerate() {
         assert_eq!(icon_ordinal(*i), n);
     }

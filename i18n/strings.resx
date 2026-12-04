@@ -2998,4 +2998,43 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="ak.restore_many" xml:space="preserve">
     <value>{0} settings</value>
   </data>
+  <data name="nav.accessibility_keys" xml:space="preserve">
+    <value>Accessibility keys</value>
+  </data>
+  <data name="ak.subtitle" xml:space="preserve">
+    <value>Sticky Keys, Filter Keys, Toggle Keys and Mouse Keys, with their shortcuts, each with an undo.</value>
+  </data>
+  <data name="ak.header_note" xml:space="preserve">
+    <value>Changes apply when you press Apply and are kept when you sign out.</value>
+  </data>
+  <data name="ak.preset.shortcuts_off" xml:space="preserve">
+    <value>Turn off all shortcuts</value>
+  </data>
+  <data name="ak.preset.shortcuts_off_hover" xml:space="preserve">
+    <value>Only the shortcuts: the features themselves stay as they are.</value>
+  </data>
+  <data name="ak.current" xml:space="preserve">
+    <value>Current: {0}</value>
+  </data>
+  <data name="ak.pill.not_applied" xml:space="preserve">
+    <value>Not applied</value>
+  </data>
+  <data name="ak.note.filter_shortcut_off" xml:space="preserve">
+    <value>Filter Keys is on: without this shortcut, turn it off from this page or Settings.</value>
+  </data>
+  <data name="ak.search" xml:space="preserve">
+    <value>Search settings</value>
+  </data>
+  <data name="ak.scanning" xml:space="preserve">
+    <value>Reading your accessibility settings…</value>
+  </data>
+  <data name="ak.no_match" xml:space="preserve">
+    <value>No setting matches your search.</value>
+  </data>
+  <data name="ak.up_to_date" xml:space="preserve">
+    <value>All changes applied</value>
+  </data>
+  <data name="ak.nothing_to_apply" xml:space="preserve">
+    <value>Nothing to apply</value>
+  </data>
 </root>

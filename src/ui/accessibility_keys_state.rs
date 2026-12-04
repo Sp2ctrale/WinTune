@@ -95,10 +95,6 @@ impl WinTuneApp {
     }
 
     /// The value this user had before WinTune first changed `id`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn ak_original(&self, id: AkId) -> Option<AkValue> {
         self.ak_store
             .original(&self.env.user_label, id.key())
@@ -115,10 +111,6 @@ impl WinTuneApp {
 
     /// Records a value; one equal to the live value is no pending change.
     /// Nothing happens before the first scan or on a locked row.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn set_ak_wanted(&mut self, id: AkId, v: AkValue) {
         let Some(live) = self.ak_live(id) else {
             return;
@@ -148,10 +140,6 @@ impl WinTuneApp {
     /// shortcut rows shown on and not locked is wanted off, which clears a
     /// pending "on" over a live off. No other row changes; nothing is
     /// written until Apply.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn apply_ak_shortcuts_off(&mut self) {
         for id in SHORTCUTS {
             if !self.ak_locked(id) && self.ak_display(id) == Some(AkValue::Flag(true)) {
@@ -162,10 +150,6 @@ impl WinTuneApp {
 
     /// Whether the Filter Keys shortcut row shows its note (spec 5.7):
     /// Filter Keys shown on, and its shortcut pending off.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn ak_filter_note(&self) -> bool {
         self.ak_display(AkId::FilterKeys) == Some(AkValue::Flag(true))
             && self.ak_pending.get(&AkId::FilterShortcut) == Some(&AkValue::Flag(false))
@@ -239,29 +223,17 @@ impl WinTuneApp {
             .collect()
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn ak_pending_count(&self) -> usize {
         self.ak_changes().len()
     }
 
     /// "Discard": forgets the pending values.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn discard_ak_changes(&mut self) {
         self.ak_pending.clear();
     }
 
     /// How the UI names a saved setting (as in History's saved originals):
     /// its title, else the raw key of a setting this version does not know.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the page (Task 6)")
-    )]
     pub(super) fn ak_slot_name(&self, key: &str) -> String {
         match AkId::from_key(key) {
             Some(id) => messages::ak_title(self.tr, id),

@@ -94,6 +94,7 @@ impl WinTuneApp {
             .map_or(0, |b| b.len());
         let ve_saved = self.ve_store.own_backups(&self.env.user_label).len();
         let rf_saved = self.rf_store.own_backups(&self.env.user_label).len();
+        let ak_saved = self.ak_store.own_backups(&self.env.user_label).len();
         vec![
             ModuleSummary {
                 page: ActiveTab::Associations,
@@ -160,6 +161,19 @@ impl WinTuneApp {
                 ),
                 drift: 0,
             },
+            ModuleSummary {
+                page: ActiveTab::AccessibilityKeys,
+                icon: kit::Icon::Accessibility,
+                status: tr.t_args(
+                    if tr.is_one(ak_saved) {
+                        "home.accessibility_keys_status_one"
+                    } else {
+                        "home.accessibility_keys_status"
+                    },
+                    &[&ak_saved],
+                ),
+                drift: 0,
+            },
         ]
     }
 
@@ -197,6 +211,7 @@ impl WinTuneApp {
             ActiveTab::MouseKeyboard => tr.t("nav.mouse_keyboard"),
             ActiveTab::VisualEffects => tr.t("nav.visual_effects"),
             ActiveTab::RegionFormats => tr.t("nav.region_formats"),
+            ActiveTab::AccessibilityKeys => tr.t("nav.accessibility_keys"),
             _ => tr.t("nav.context_menu"),
         };
         let history = &self.history;
@@ -681,6 +696,47 @@ mod tests {
         app.active_tab = ActiveTab::Home;
         click_text(&mut app, &ctx, &one);
         assert_eq!(app.active_tab, ActiveTab::RegionFormats);
+    }
+
+    #[test]
+    fn the_accessibility_keys_tile_counts_snapshots() {
+        use crate::accessibility_keys::AkValue::Flag;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.rule_statuses.clear();
+        app.tweak_statuses.clear();
+        let none = app.tr.t_args("home.accessibility_keys_status", &[&0]);
+        assert_eq!(status_of(&app, ActiveTab::AccessibilityKeys), (none, 0));
+        // After the Region formats tile.
+        let pages: Vec<ActiveTab> = app.module_summaries().iter().map(|s| s.page).collect();
+        let rf = pages
+            .iter()
+            .position(|&p| p == ActiveTab::RegionFormats)
+            .unwrap();
+        assert_eq!(pages.get(rf + 1), Some(&ActiveTab::AccessibilityKeys));
+
+        for key in ["sticky_shortcut", "filter_shortcut"] {
+            app.ak_store
+                .record_first("TEST\\user", key, "2026-01-02 03:04:05", Flag(true));
+        }
+        let expected = app.tr.t_args("home.accessibility_keys_status", &[&2]);
+        assert_eq!(expected, "2 accessibility settings changed by WinTune");
+        assert_eq!(
+            status_of(&app, ActiveTab::AccessibilityKeys),
+            (expected.clone(), 0)
+        );
+
+        app.ak_store.forget("TEST\\user", "filter_shortcut");
+        let one = app.tr.t_args("home.accessibility_keys_status_one", &[&1]);
+        assert_eq!(one, "1 accessibility setting changed by WinTune");
+        assert_eq!(
+            status_of(&app, ActiveTab::AccessibilityKeys),
+            (one.clone(), 0)
+        );
+        app.active_tab = ActiveTab::Home;
+        click_text(&mut app, &ctx, &one);
+        assert_eq!(app.active_tab, ActiveTab::AccessibilityKeys);
     }
 
     #[test]

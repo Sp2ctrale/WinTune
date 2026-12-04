@@ -32,12 +32,17 @@ the library, so it can be tested without the GUI and without elevation.
   importing one restores the exact state.
 - **Engines**: `associations`, `tweaks`, `context_menu`, `startup` and `environment`. Each one works on
   an injectable target (`AssocTarget`, `TweakTarget`, `MenuTarget`, `StartupTarget`, `EnvTarget`). Production uses the real hives;
-  tests point the target at `HKCU\Software\WinTuneTest\<unique>`. `mouse_keyboard`, `visual_effects` and `region_formats` are the exception: each
-  works on an injectable API trait (`InputApi`, `EffectsApi`, `RegionApi`: the Windows settings API, not the registry), and tests use a fake.
-- **`sysparams`**: what those three modules share, and nothing more: `SettingValue`
+  tests point the target at `HKCU\Software\WinTuneTest\<unique>`. `mouse_keyboard`, `visual_effects`, `region_formats` and `accessibility_keys` are the exception: each
+  works on an injectable API trait (`InputApi`, `EffectsApi`, `RegionApi`, `AccessKeysApi`: the Windows settings API, not the registry), and tests use a fake.
+- **`sysparams`**: what those four modules share, and nothing more: `SettingValue`
   and `Shape`, `ApiError` and the raw `SystemParametersInfoW` GET and SET
   executor (the value in `uiParam`, in `pvParam`, an array in `pvParam`, or an
-  `ANIMATIONINFO`), the account check, the generic snapshot store
+  `ANIMATIONINFO`), the sized helpers `spi_get_sized` and `spi_set_sized` (for
+  a structure that starts with `cbSize`: they set `cbSize` and pass its size in
+  `uiParam`; the crate-private `unsafe` trait `SpiStruct`, implemented for
+  `STICKYKEYS`, `FILTERKEYS`, `TOGGLEKEYS` and `MOUSEKEYS` only, guards them;
+  both SETs share one `SET_FLAGS`, `SPIF_UPDATEINIFILE | SPIF_SENDCHANGE`),
+  the account check, the generic snapshot store
   `SnapshotStore<V>` (per user, then id, `{ timestamp, value: V }` plus the
   optional `companion_of`; `SpiBackupStore` is `SnapshotStore<SettingValue>`),
   `SETTINGCHANGE_TIMEOUT_MS` (5000, the `WM_SETTINGCHANGE` timeout of both the
@@ -59,6 +64,7 @@ the library, so it can be tested without the GUI and without elevation.
 | `mouse-keyboard-backups.json` | `mouse_keyboard` | Same rule as `backups.json`: unreadable blocks Apply and Restore. Snapshots are keyed by user, then by setting id, as `{ timestamp, value }`, where `value` is what the setting's GET returned (`Number`, `Flag` or the precision array). No registry bytes: its type is parallel to `backups::UserBackups`, not that type |
 | `visual-effects-backups.json` | `visual_effects` | Same rule and the same shared type (`sysparams::SpiBackupStore`) as `mouse-keyboard-backups.json`. Snapshots are keyed by user, then by effect id, as `{ timestamp, value }` plus an optional `companion_of` (the master's id), left out of the JSON when empty so the Mouse & keyboard file stays byte-identical |
 | `region-formats-backups.json` | `region_formats` | Same rule as `mouse-keyboard-backups.json`: unreadable blocks Apply and Restore. Read and written through `sysparams::SnapshotStore<RegionOriginal>` (`RfBackupStore`). Snapshots are keyed by user, then by format id, as `{ timestamp, value: { value, locale } }`: the text `GetLocaleInfoEx` returned and the regional format's name (`fr-FR`) at snapshot time. No `companion_of` |
+| `accessibility-keys-backups.json` | `accessibility_keys` | Same rule as `mouse-keyboard-backups.json`: unreadable blocks Apply and Restore. Read and written through `sysparams::SnapshotStore<AkValue>` (`AkBackupStore`). Snapshots are keyed by user, then by setting id, as `{ timestamp, value: { kind, data } }`: `Flag` with a boolean or `Number` with an integer. No `companion_of` |
 | `history.jsonl` | `history` | Append-only. A damaged line is skipped, never fatal |
 | `reg-backups\*.reg` | engines | A `.reg` safety net written before each apply |
 
@@ -555,6 +561,93 @@ neither writes a setting.
 - **Page** (`ui/region_formats_tab.rs`, `ui/region_formats_state.rs`): see the
   UI section.
 
+## Accessibility keys engine
+
+`accessibility_keys` (`src/accessibility_keys/`) reads and changes 18 settings
+of the signed-in user (Sticky Keys, Filter Keys, Toggle Keys, Mouse Keys, key
+underlines, notification time) through `SystemParametersInfoW`. It never writes
+`HKCU\Control Panel\Accessibility` (or any other key): the registry is read
+only, for the `.reg` net. Every SET runs on the job worker thread, always with
+`SPIF_UPDATEINIFILE | SPIF_SENDCHANGE` and no separate broadcast.
+
+- **Catalog** (`catalog.rs`): pure. `AkId` (18 ids in catalog order; `key()` is
+  the join key between row, pending choice, store and History; `from_key` the
+  way back; `bit()` the `dwFlags` bit of the 14 flag rows; `field()` the
+  `MOUSEKEYS` member of the two sliders), `AkSection` (five), `Block` (the six
+  GET / SET pairs: four structures and two plain values, with `get_action`,
+  `set_action` and `ignore_mask`), `AkControl`, `AkValue` (`Flag(bool)` or
+  `Number(u32)`, serialised as `{ kind, data }`). The issues are enums:
+  `AkProblem` (refused before any SET), `AkFailure` (after writing started:
+  `SetFailed`, `Unreadable`, `Unverified`, `Mismatch` per row,
+  `OtherBitsChanged`, `HeldByUiEffects`, `StoreNotSaved`). Tests pin each bit,
+  action and mask against its windows-sys constant.
+- **Blocks and the read-modify-write** (`blocks.rs`): pure. `BlockValue` holds a
+  structure's members without `cbSize`, or a plain value. `row_value` reads one
+  row, `with_row` changes only that row's bit or field, and `other_changes`
+  compares what was written with what was read back. Only the touched rows'
+  bits and fields differ between the read and the SET, so every other bit and
+  field, the state bits and the Filter Keys timings included, goes back as read.
+  The readback ignores the block's `ignore_mask` (`STICKYKEYS` 0xFFFF0002,
+  `FILTERKEYS` and `TOGGLEKEYS` 0x2, `MOUSEKEYS` 0xB3000002: the latched, locked
+  and button state bits Windows changes by itself, and `*_AVAILABLE`) and the
+  touched rows; any other difference is `OtherBitsChanged` (`OtherChanges`:
+  the bits, the field names, and the untouched rows with before and after).
+- **Validation** (`validate.rs`): pure. `check_value` (kind, then the range:
+  10 to 360, 1000 to 5000, the six notification times) and `check_shape` (the
+  kind only, used by a restore).
+- **Backend** (`backend.rs`): the `AccessKeysApi` trait (`get`, `set`,
+  `ui_effects`). `SpiAccessKeys` is the real one, only in `AppEnv::system`: the
+  sized helpers for the four structures, `spi_get` and `SetCall::PvValue` for the
+  two plain values. `FakeAccessKeys` holds a value per block, seeded with the
+  values seen on the development PC, a call log, and switches to fail a GET or
+  a SET per block, to keep another value (mismatch), to change a value after a
+  SET or between the GET and the SET (a flipped preserved bit, an ignored state
+  bit, a hot key), and to report UI effects off.
+- **Store** (`store.rs`): `AkBackupStore` (`SnapshotStore<AkValue>`), saved
+  through `persist`. `export_accessibility` writes the `.reg` net: the values
+  directly in the six keys of `ACCESSIBILITY_KEYS`, read only, never imported by
+  WinTune.
+- **Scan** (`scan_accessibility_keys`): one GET per block and the account check.
+  Never a SET. A block whose GET fails locks its rows. The scan keeps the whole
+  structures, which the Filter Keys confirmation reads for the timings.
+- **Apply** (`apply_accessibility_keys`): the account check; every change
+  validated (any problem refuses); each touched block read (a failed read
+  refuses); the snapshots on first touch from that read (`keyboard_cues`
+  included, whatever UI effects reads); the store saved and the `.reg` written
+  (a failed `.reg` puts the store back, in memory and on disk; nothing is
+  applied). Then one write per touched block in catalog order. Each write is a
+  fresh GET right before the SET (the first read is older than the store save
+  and the `.reg`, and a hot key may have changed the structure), the SET of the
+  whole structure, and the readback GET. A failed fresh GET writes nothing to
+  that block; a failed SET or a failed readback is reported; the next block is
+  still written.
+- **Forget** each snapshot whose readback equals its original, then save the
+  store if it changed (`StoreNotSaved`). A refused SET or a failed fresh GET has
+  no readback: its after value is the value read before the writes, so a
+  first-touch snapshot it took is forgotten. An `Unverified` or `HeldByUiEffects`
+  row keeps its snapshot.
+- **`HeldByUiEffects`**: when the `keyboard_cues` readback differs, the engine
+  reads `SPI_GETUIEFFECTS`. Off means Windows may be holding the value off: the
+  failure is `HeldByUiEffects`. A failed read of it cannot tell the two apart:
+  `Unverified`.
+- **Restore** (`restore_accessibility_keys`): the account check, then per id: an
+  unknown id (`UnknownSetting`), a missing snapshot (`NoOriginal`) and a stored
+  value of the wrong kind (`Invalid { rule: WrongShape }`) are reported and
+  skipped while the others are restored. The remaining ids are grouped by block
+  and each block is written by the same read-modify-write with the stored
+  originals, so a restore of one row leaves the other rows as they are now. Each
+  write is read back and the snapshot forgotten on a match. No `.reg`.
+  `AkReport.issues` match `report.errors` one to one; the History lines are
+  English (`english_issue`), and the UI translates the enums.
+- **Drift test** (`mod.rs`): `registry-reference.md`'s `## Accessibility keys`
+  section names every id, every SET action and every row bit in hex, the six
+  keys of `ACCESSIBILITY_KEYS` as `HKCU\...`, the store file,
+  `SystemParametersInfoW`, `SPIF_UPDATEINIFILE` and the pre-merge checklist
+  heading. It reads only that section, up to the next `## ` heading, with LF
+  or CRLF endings.
+- **Page** (`ui/accessibility_keys_tab.rs`, `ui/accessibility_keys_state.rs`):
+  see the UI section.
+
 ## Safety model (every module that writes to the registry)
 
 1. **Validate.** Values that would hit the wrong place are refused: path
@@ -574,11 +667,11 @@ neither writes a setting.
 - **The frame** (`ui/shell.rs`). A grouped navigation on the left, one page
   in the middle, and two kinds of notice: toasts for results and a progress
   bar while a job runs. The pages are Home, File associations, Explorer &
-  Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Icons, History and Settings. Home (`home.rs`) shows one tile per
+  Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Accessibility keys, Icons, History and Settings. Home (`home.rs`) shows one tile per
   module (the Startup apps tile reads "{n} apps, {m} turned off", counting
   every item that is not On; the Environment variables tile reads "{n} variables, {m} folders in Path",
   counting `Path` among the variables; the Mouse & keyboard tile reads "{n} settings changed by WinTune",
-  this user's snapshot count; the Visual effects tile reads "{n} effects changed by WinTune", the same count with the master's companions left out; the Region formats tile reads "{n} formats changed by WinTune", this user's snapshot count), a drift banner and the recent operations. Settings (`settings.rs`)
+  this user's snapshot count; the Visual effects tile reads "{n} effects changed by WinTune", the same count with the master's companions left out; the Region formats tile reads "{n} formats changed by WinTune", this user's snapshot count; the Accessibility keys tile reads "{n} accessibility settings changed by WinTune", the same count), a drift banner and the recent operations. Settings (`settings.rs`)
   and History (`history_panel.rs`) are pages too. `config.json` is saved by `autosave.rs`
   one second after the last edit, and always before the window closes.
 - **`open_page` is the single entry** for switching page. It reloads the
@@ -632,6 +725,19 @@ neither writes a setting.
   and `history_panel.rs` and `originals.rs` add the History filter chip and the
   Saved originals group (the value shown as outside its control, plus "(saved
   under fr-FR)" when the snapshot's locale is not the scan's). Nav icon `E774`.
+- **Accessibility keys modules.** `accessibility_keys_tab.rs` draws the page
+  (five kit sections, a `SettingRow` per setting with a toggle, a
+  `kit::slider`, a `kit::segmented` or a `kit::dropdown`, the **Turn off all
+  shortcuts** header button that only fills pending choices, the `...` menu with
+  "Restore original" shown only once a snapshot exists, a note on
+  `filter_shortcut` while Filter Keys is on, the Filter Keys confirmation
+  dialog, and the account banner). `accessibility_keys_state.rs` holds the scan
+  job and the pending choices (a scan drops the choices of rows it locks), the
+  apply and restore jobs live in `jobs.rs`, and `history_panel.rs` and
+  `originals.rs` add the History filter chip and the Saved originals group. The
+  Mouse & keyboard Filter Keys note has an "Open Accessibility keys" action that
+  goes through `open_page`. After an Accessibility keys job the Mouse &
+  keyboard scan is requested again. Nav icon `E776`.
 - **One file per page.** The two tweak tabs share `tweaks_tab.rs`, and each
   shows its own `TweakGroup`s. They are kit pages: a section per group, a
   `SettingRow` per tweak with its state pill, and a `…` menu on rows that
@@ -696,6 +802,12 @@ colors, sizes or fonts**: they call kit controls and read tokens.
   empty state), `nav.rs`
   (navigation sidebar, page header), `feedback.rs` (action bar, toasts,
   dialog).
+
+`kit::slider` moves a copy of its value, clamped into the span and rounded to
+the steps, and changes `*value` only when the user moves the knob. A live value
+outside the span or off the steps is shown as it is and kept until then. This
+applies to every slider: Mouse & keyboard, Visual effects and Accessibility
+keys.
 
 The File associations screen is built on the kit. It has a rule list on
 the left (search, add, state dots) and the selected rule's detail on the

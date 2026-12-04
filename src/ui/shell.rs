@@ -85,6 +85,7 @@ impl WinTuneApp {
             self.reload_mk_store();
             self.reload_ve_store();
             self.reload_rf_store();
+            self.reload_ak_store();
         }
         if page == ActiveTab::Associations && self.active_tab != page {
             self.request_status_refresh();
@@ -130,6 +131,12 @@ impl WinTuneApp {
         if page == ActiveTab::RegionFormats && self.active_tab != page {
             self.request_rf_scan();
         }
+        if page == ActiveTab::AccessibilityKeys && !self.is_busy() {
+            self.reload_ak_store();
+        }
+        if page == ActiveTab::AccessibilityKeys && self.active_tab != page {
+            self.request_ak_scan();
+        }
         if self.active_tab != page {
             self.focus_search = false;
             self.close_popups_next_frame = true;
@@ -159,6 +166,7 @@ impl WinTuneApp {
         let mouse_keyboard = tr.t("nav.mouse_keyboard");
         let visual_effects = tr.t("nav.visual_effects");
         let region_formats = tr.t("nav.region_formats");
+        let accessibility_keys = tr.t("nav.accessibility_keys");
         let icons = tr.t("nav.icons");
         let history = tr.t("nav.history");
         let settings = tr.t("nav.settings");
@@ -203,6 +211,11 @@ impl WinTuneApp {
                         &visual_effects,
                     ),
                     item(ActiveTab::RegionFormats, kit::Icon::Region, &region_formats),
+                    item(
+                        ActiveTab::AccessibilityKeys,
+                        kit::Icon::Accessibility,
+                        &accessibility_keys,
+                    ),
                 ],
             },
             kit::NavGroup {
@@ -399,6 +412,7 @@ mod tests {
             (ActiveTab::MouseKeyboard, "mk.search"),
             (ActiveTab::VisualEffects, "ve.search"),
             (ActiveTab::RegionFormats, "rf.search"),
+            (ActiveTab::AccessibilityKeys, "ak.search"),
             (ActiveTab::Gallery, "icons.search"),
         ] {
             app.open_page(page);
@@ -457,6 +471,7 @@ mod tests {
             "nav.mouse_keyboard",
             "nav.visual_effects",
             "nav.region_formats",
+            "nav.accessibility_keys",
             "nav.icons",
             "nav.history",
             "nav.group.customize",
@@ -1985,6 +2000,149 @@ mod tests {
             app.active_tab = ActiveTab::Home;
         }
 
+        // The Accessibility keys page, in passes. First the shortcuts preset
+        // pending with the Mouse Keys structure unreadable, the filter note,
+        // a `…` menu open and the locked toggle, the preset button and Apply
+        // hovered; then nothing pending; then a search with no match, no
+        // scan yet, a scan whose account is wrong, then unknown.
+        {
+            use crate::accessibility_keys::AkValue::Flag;
+            use crate::accessibility_keys::{
+                account_problem, AccountCheck, AkId, AkProblem, AkScan, AkSection, Block,
+                BlockValue,
+            };
+            use crate::i18n::messages::{ak_description, ak_problem, ak_section, ak_title};
+            let fake = fx.fake_access_keys();
+            fake.fail_get(Block::MouseKeys);
+            fake.put(BlockValue::Filter {
+                flags: 0x7F,
+                wait: 1000,
+                delay: 1000,
+                repeat: 500,
+                bounce: 0,
+            });
+            // A notification time off the list: the "Current" entry.
+            fake.put(BlockValue::Duration(10));
+            app.request_ak_scan();
+            run_until_ak_scanned(&mut app, &ctx);
+            app.ak_store
+                .record_first("TEST\\user", "sticky_sound", "x", Flag(true));
+            app.apply_ak_shortcuts_off();
+            let pending = app.ak_pending_count();
+            assert_eq!(pending, 3, "{:?}", app.ak_pending);
+            assert!(app.ak_filter_note());
+            app.active_tab = ActiveTab::AccessibilityKeys;
+            let mut texts = Vec::new();
+            let draw = |app: &mut WinTuneApp, texts: &mut Vec<String>| {
+                for _ in 0..3 {
+                    texts.extend(drawn_texts(&frame(app, &ctx, tall_input(vec![]))));
+                }
+            };
+            draw(&mut app, &mut texts);
+            // The locked Mouse Keys toggle's hover.
+            let locked = ak_problem(
+                app.tr,
+                &AkProblem::Unreadable {
+                    block: Block::MouseKeys,
+                    code: 5,
+                },
+            );
+            let description = ak_description(app.tr, AkId::MouseKeys);
+            let toggle = widget_right_of(&mut app, &ctx, &description, egui::vec2(40.0, 20.0))
+                .expect("no toggle on the Mouse Keys row");
+            let hover = hover_texts(&mut app, &ctx, toggle);
+            assert!(hover.contains(&locked), "{hover:?}");
+            texts.extend(hover);
+            // A `…` menu, open.
+            let description = ak_description(app.tr, AkId::StickySound);
+            let menu = widget_right_of(&mut app, &ctx, &description, kit::OVERFLOW_BUTTON)
+                .expect("no … on the row");
+            click_at(&mut app, &ctx, menu);
+            draw(&mut app, &mut texts);
+            frame(
+                &mut app,
+                &ctx,
+                tall_input(vec![key_press(egui::Key::Escape)]),
+            );
+            // The preset button and Apply, hovered.
+            for label in [
+                app.tr.t("ak.preset.shortcuts_off"),
+                app.tr.t("tweaks.apply"),
+            ] {
+                let out = frame(&mut app, &ctx, tall_input(vec![]));
+                let at = text_center(&out, &label).expect("a header or bar button");
+                texts.extend(hover_texts(&mut app, &ctx, at));
+            }
+            // Pass 2: nothing pending, Apply hovered.
+            app.discard_ak_changes();
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let apply = text_center(&out, &app.tr.t("tweaks.apply")).expect("Apply");
+            texts.extend(hover_texts(&mut app, &ctx, apply));
+            // A search nothing matches, then no scan yet.
+            app.ak_search = "nothing like it".into();
+            draw(&mut app, &mut texts);
+            app.ak_search.clear();
+            let scan = app.ak_scan.take().expect("scanned");
+            draw(&mut app, &mut texts);
+            // Another account, then an account check that failed.
+            let wrong = AccountCheck::Different {
+                process: "PC\\Admin".into(),
+                session: "PC\\Ana".into(),
+            };
+            let unknown = AccountCheck::Unknown("no session".into());
+            for account in [wrong.clone(), unknown.clone()] {
+                app.ak_scan = Some(AkScan {
+                    account,
+                    ..scan.clone()
+                });
+                draw(&mut app, &mut texts);
+            }
+            let tr = app.tr;
+            let mut positive = vec![
+                tr.t("nav.accessibility_keys"),
+                tr.t("ak.subtitle"),
+                tr.t("ak.header_note"),
+                tr.t("ak.preset.shortcuts_off"),
+                tr.t("ak.preset.shortcuts_off_hover"),
+                tr.t("ak.pill.not_applied"),
+                tr.t_args(
+                    "ak.current",
+                    &[&tr.t_args("ak.value.seconds_short", &[&10])],
+                ),
+                tr.t("ak.note.filter_shortcut_off"),
+                tr.t("ak.search"),
+                tr.t("ak.scanning"),
+                tr.t("ak.no_match"),
+                tr.t("ak.up_to_date"),
+                tr.t("ak.nothing_to_apply"),
+                tr.t("tweaks.restore_original"),
+                tr.t("tweaks.discard"),
+                crate::i18n::messages::pending(tr, pending),
+                locked,
+                ak_problem(tr, &account_problem(&wrong).unwrap()),
+                ak_problem(tr, &account_problem(&unknown).unwrap()),
+            ];
+            positive.extend(AkSection::ALL.map(|s| ak_section(tr, s)));
+            positive.extend(AkId::ALL.map(|id| ak_title(tr, id)));
+            positive.retain(|t| !t.is_empty());
+            for drawn in positive {
+                assert!(
+                    texts.iter().any(|t| t.contains(&drawn)),
+                    "{drawn:?} not drawn on Accessibility keys: {texts:?}"
+                );
+            }
+            for (key, value) in &english_only {
+                assert!(
+                    !texts.iter().any(|t| t == *value),
+                    "the Accessibility keys page draws English-only text {value:?} (key {key})"
+                );
+            }
+            app.ak_scan = Some(scan);
+            app.ak_store = Default::default();
+            app.ak_scan_needed = false;
+            app.active_tab = ActiveTab::Home;
+        }
+
         // The History page: saved originals in every group, one opened
         // operation with an error and a `.reg` path, then a broken store.
         app.config.extensions = vec![rule(".a"), rule(".b")];
@@ -2057,6 +2215,15 @@ mod tests {
             },
         );
         rf_entry.time = "2000-01-06 00:00:00".into();
+        let mut ak_entry = crate::history::HistoryEntry::from_report(
+            "Accessibility keys",
+            "Apply",
+            &crate::associations::OperationReport {
+                succeeded: vec!["sticky_shortcut".into()],
+                ..Default::default()
+            },
+        );
+        ak_entry.time = "2000-01-07 00:00:00".into();
         app.history = vec![
             entry,
             menu_entry,
@@ -2065,6 +2232,7 @@ mod tests {
             mk_entry,
             ve_entry,
             rf_entry,
+            ak_entry,
         ];
         app.open_page(ActiveTab::History);
         // A changed mouse setting's original (`open_page` reloaded the
@@ -2101,6 +2269,13 @@ mod tests {
                 value: "M/d/yyyy".into(),
                 locale: "en-US".into(),
             },
+        );
+        // An accessibility setting's original.
+        app.ak_store.record_first(
+            "TEST\\user",
+            "sticky_shortcut",
+            "2026-01-02 03:04:08",
+            crate::accessibility_keys::AkValue::Flag(true),
         );
         // Same for an environment variable's original.
         app.env_store
@@ -2300,6 +2475,32 @@ mod tests {
         );
         assert!(texts.contains(&desc), "{desc:?} not drawn on History");
 
+        // The Accessibility keys operation and original.
+        let module = app.tr.t("history.module.accessibility_keys");
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("2000-01-07") && t.contains(&module)),
+            "no Accessibility keys operation: {texts:?}"
+        );
+        let title = crate::i18n::messages::ak_title(
+            app.tr,
+            crate::accessibility_keys::AkId::StickyShortcut,
+        );
+        assert!(
+            all_groups.contains(&title),
+            "{title:?} (saved original) not drawn"
+        );
+        let original = crate::i18n::messages::ak_value(
+            app.tr,
+            Some(crate::accessibility_keys::AkId::StickyShortcut),
+            &crate::accessibility_keys::AkValue::Flag(true),
+        );
+        let desc = app
+            .tr
+            .t_args("ak.original_desc", &[&original, &"2026-01-02 03:04:08"]);
+        assert!(texts.contains(&desc), "{desc:?} not drawn on History");
+
         // Home: the Startup apps tile, with the counts of the last scan.
         app.active_tab = ActiveTab::Home;
         let mut home = Vec::new();
@@ -2328,6 +2529,8 @@ mod tests {
             app.tr.t_args("home.visual_effects_status_one", &[&1]),
             app.tr.t("nav.region_formats"),
             app.tr.t_args("home.region_formats_status_one", &[&1]),
+            app.tr.t("nav.accessibility_keys"),
+            app.tr.t_args("home.accessibility_keys_status_one", &[&1]),
         ] {
             assert!(
                 home.contains(&drawn),

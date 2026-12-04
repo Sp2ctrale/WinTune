@@ -198,6 +198,11 @@ enum Extra {
     Plain,
     /// Region formats: a "Custom…" field open with a value typed in.
     CustomRow,
+    /// Accessibility keys: the Filter Keys confirmation open.
+    FilterKeysConfirm,
+    /// The page scrolled to its end with the mouse wheel (Accessibility
+    /// keys: the Mouse Keys and "Keyboard and notifications" sections).
+    ScrolledToEnd,
     /// A toast showing.
     Toast,
     /// A confirmation dialog open (History's "Restore all" of associations).
@@ -226,6 +231,7 @@ fn slug(page: ActiveTab) -> &'static str {
         ActiveTab::MouseKeyboard => "mouse-keyboard",
         ActiveTab::VisualEffects => "visual-effects",
         ActiveTab::RegionFormats => "region-formats",
+        ActiveTab::AccessibilityKeys => "accessibility-keys",
         ActiveTab::Gallery => "icons",
         ActiveTab::History => "history",
         ActiveTab::Settings => "settings",
@@ -266,6 +272,14 @@ fn scenarios() -> Vec<Shot> {
             Extra::CustomRow,
         ),
         shot(
+            ActiveTab::AccessibilityKeys,
+            "en-light-filter-keys-confirm",
+            light,
+            "en",
+            WINDOW_SIZE,
+            Extra::FilterKeysConfirm,
+        ),
+        shot(
             ActiveTab::Home,
             "en-light-toast",
             light,
@@ -280,6 +294,16 @@ fn scenarios() -> Vec<Shot> {
             "en",
             WINDOW_SIZE,
             Extra::Confirm,
+        ),
+        // Must stay last: egui shares the scroll state of the central panel's
+        // ScrollAreas, so any shot after this one would open scrolled down.
+        shot(
+            ActiveTab::AccessibilityKeys,
+            "en-light-end-of-page",
+            light,
+            "en",
+            WINDOW_SIZE,
+            Extra::ScrolledToEnd,
         ),
     ]);
     for (i, shot) in shots.iter_mut().enumerate() {
@@ -305,6 +329,8 @@ fn busy(app: &WinTuneApp) -> bool {
         || app.ve_scan_job.is_some()
         || app.rf_scan_needed
         || app.rf_scan_job.is_some()
+        || app.ak_scan_needed
+        || app.ak_scan_job.is_some()
 }
 
 /// Icon names of the fixture (one per rule, plus a few for the Icons page).
@@ -326,6 +352,7 @@ fn program(fx: &TempIcons, name: &str, args: &str) -> String {
 /// history) get their data through the app's own apply jobs, run by a
 /// headless app. Returns the config those jobs left (rules, menu entries).
 fn seed(fx: &TempIcons) -> AppConfig {
+    use crate::accessibility_keys::{AkId, AkValue};
     use crate::context_menu::{MenuEntry, Place, ProgramChoice};
     use crate::mouse_keyboard::{SettingId, SettingValue as MkValue, Wanted};
     use crate::region_formats::RegionId;
@@ -560,6 +587,14 @@ fn seed(fx: &TempIcons) -> AppConfig {
     app.start_rf_apply(&ctx);
     run_until_idle(&mut app, &ctx);
 
+    // Accessibility keys: one shortcut turned off, so there is a snapshot
+    // and a History row.
+    app.request_ak_scan();
+    run_until_ak_scanned(&mut app, &ctx);
+    app.set_ak_wanted(AkId::StickyShortcut, AkValue::Flag(false));
+    app.start_ak_apply(&ctx);
+    run_until_idle(&mut app, &ctx);
+
     assert!(
         app.history.len() >= 8,
         "History has {} entries: {}",
@@ -583,6 +618,7 @@ fn startup_id(app: &WinTuneApp, name: &str) -> String {
 /// Changes not applied yet, on the booted app: what a user would have
 /// pending while browsing. Needs the startup scans done.
 fn add_pending_changes(app: &mut WinTuneApp) {
+    use crate::accessibility_keys::{AkId, AkValue};
     use crate::mouse_keyboard::{SettingId, SettingValue as MkValue, Wanted};
     use crate::region_formats::RegionId;
     use crate::visual_effects::{EffectId, SettingValue as VeValue};
@@ -608,6 +644,7 @@ fn add_pending_changes(app: &mut WinTuneApp) {
     app.set_mk_wanted(SettingId::KeyRepeatDelay, Wanted::Value(MkValue::Number(0)));
     app.set_ve_wanted(EffectId::TooltipFade, VeValue::Flag(false));
     app.set_rf_wanted(RegionId::ShortTime, "H:mm".into());
+    app.set_ak_wanted(AkId::ToggleShortcut, AkValue::Flag(false));
 }
 
 #[derive(Default)]
@@ -641,19 +678,42 @@ enum Phase {
     Done,
 }
 
+/// The mouse-wheel scroll of `Extra::ScrolledToEnd`, fed to the window as
+/// input events.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Scroll {
+    /// No scroll for this shot, or it is over.
+    Idle,
+    /// Waiting for the page to settle (scan done, size reached) first: a
+    /// page still loading has nothing to scroll.
+    Waiting,
+    /// The wheel turns, the pointer over the page, since then.
+    Turning(Instant),
+}
+
 /// The eframe app: the real `WinTuneApp`, driven through the scenarios.
 struct Driver {
     app: WinTuneApp,
     shots: Vec<Shot>,
     next: usize,
     phase: Phase,
+    scroll: Scroll,
     out_dir: PathBuf,
     outcome: Arc<Mutex<Outcome>>,
+}
+
+/// Whether the window has the `size` of a shot.
+fn size_ok(ctx: &egui::Context, size: [f32; 2]) -> bool {
+    (ctx.screen_rect().size() - egui::Vec2::from(size)).length() < 1.0
 }
 
 /// Frames and time a page gets to settle before its screenshot.
 const SETTLE_FRAMES: u32 = 10;
 const SETTLE_TIME: Duration = Duration::from_millis(600);
+/// How long the wheel turns for `Extra::ScrolledToEnd`, and by how much a
+/// frame: far more than any page is tall, so it ends at the bottom.
+const SCROLL_TIME: Duration = Duration::from_millis(800);
+const SCROLL_STEP: f32 = 400.0;
 /// A page that never settles (window size refused, scan stuck) is shot
 /// anyway after this, with a note.
 const SETTLE_LIMIT: Duration = Duration::from_secs(15);
@@ -695,9 +755,8 @@ impl Driver {
                 ref mut since,
                 ref mut frames,
             } => {
-                let wanted = egui::Vec2::from(self.shots[self.next].size);
-                let size_ok = (ctx.screen_rect().size() - wanted).length() < 1.0;
-                if size_ok && !busy(&self.app) {
+                let size_ok = size_ok(ctx, self.shots[self.next].size);
+                if size_ok && !busy(&self.app) && self.scroll == Scroll::Idle {
                     *frames += 1;
                 } else {
                     *frames = 0;
@@ -715,6 +774,13 @@ impl Driver {
                             size.y,
                             busy(&self.app)
                         ));
+                    }
+                    if !settled && self.scroll != Scroll::Idle {
+                        // Let the next frame send PointerGone and go idle.
+                        let expired = Instant::now()
+                            .checked_sub(SCROLL_TIME)
+                            .unwrap_or_else(Instant::now);
+                        self.scroll = Scroll::Turning(expired);
                     }
                     ctx.send_viewport_cmd(ViewportCommand::Screenshot);
                     self.phase = Phase::Capture {
@@ -752,12 +818,49 @@ impl Driver {
         self.outcome.lock().unwrap().notes.push(text);
     }
 
+    /// Turns the mouse wheel over the page for `Extra::ScrolledToEnd`, once
+    /// the page has settled, then takes the pointer away so no row shows
+    /// hovered or a tooltip. Settling counts only after that.
+    fn feed_scroll(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.scroll == Scroll::Waiting
+            && matches!(self.phase, Phase::Settle { .. })
+            && size_ok(ctx, self.shots[self.next].size)
+            && !busy(&self.app)
+        {
+            self.scroll = Scroll::Turning(Instant::now());
+        }
+        let Scroll::Turning(since) = self.scroll else {
+            return;
+        };
+        if since.elapsed() < SCROLL_TIME {
+            // Right of the nav, between the page header and the action bar.
+            let screen = ctx.screen_rect();
+            let over_page = screen.min + screen.size() * egui::vec2(0.6, 0.6);
+            raw_input.events.push(egui::Event::PointerMoved(over_page));
+            raw_input.events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -SCROLL_STEP),
+                modifiers: egui::Modifiers::NONE,
+            });
+        } else {
+            raw_input.events.push(egui::Event::PointerGone);
+            self.scroll = Scroll::Idle;
+        }
+    }
+
     /// Language, theme, size and page of `shot`, through the app's own
     /// paths; the extras of the previous shot are taken away first.
     fn setup(&mut self, ctx: &egui::Context, shot: &Shot) {
+        use crate::accessibility_keys::{AkId, AkValue};
         use crate::region_formats::RegionId;
+        self.scroll = if shot.extra == Extra::ScrolledToEnd {
+            Scroll::Waiting
+        } else {
+            Scroll::Idle
+        };
         let app = &mut self.app;
         app.pending_confirm = None;
+        app.ak_pending.remove(&AkId::FilterKeys);
         app.toasts = kit::Toasts::default();
         app.rf_custom_open.remove(&RegionId::LongDate);
         app.rf_pending.remove(&RegionId::LongDate);
@@ -768,12 +871,20 @@ impl Driver {
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::Vec2::from(shot.size)));
         app.open_page(shot.page);
         match shot.extra {
-            Extra::Plain => {}
+            // The wheel turns in `feed_scroll`, once the page has settled.
+            Extra::Plain | Extra::ScrolledToEnd => {}
             Extra::CustomRow => {
                 app.open_rf_custom(RegionId::LongDate);
                 app.set_rf_wanted(RegionId::LongDate, "ddd d MMM yyyy".into());
                 // Searched for, so the row is in view above the action bar.
                 app.rf_search = "Long date".into();
+            }
+            Extra::FilterKeysConfirm => {
+                app.set_ak_wanted(AkId::FilterKeys, AkValue::Flag(true));
+                app.start_ak_apply(ctx);
+                if app.pending_confirm.is_none() {
+                    self.note(format!("{}: no confirmation opened", shot.file));
+                }
             }
             Extra::Toast => {
                 let report = OperationReport {
@@ -817,6 +928,10 @@ impl Driver {
 }
 
 impl eframe::App for Driver {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.feed_scroll(ctx, raw_input);
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.app.ui(ctx);
         self.step(ctx);
@@ -845,6 +960,60 @@ fn shots_dir() -> PathBuf {
         }
     }
     dir
+}
+
+/// P19: the four plain variants of the page, and apart from them the one
+/// Filter Keys confirmation shot (a plain `accessibility-keys-*` prefix
+/// count would also take the end-of-page shot).
+#[test]
+fn the_scenarios_include_the_filter_keys_confirm() {
+    let shots = scenarios();
+    let plain = shots
+        .iter()
+        .filter(|s| s.page == ActiveTab::AccessibilityKeys && s.extra == Extra::Plain)
+        .count();
+    assert_eq!(plain, 4);
+    let confirm: Vec<&Shot> = shots
+        .iter()
+        .filter(|s| {
+            s.file
+                .ends_with("-accessibility-keys-en-light-filter-keys-confirm.png")
+        })
+        .collect();
+    assert_eq!(confirm.len(), 1, "{confirm:?}");
+    assert_eq!(confirm[0].extra, Extra::FilterKeysConfirm);
+    assert_eq!(confirm[0].page, ActiveTab::AccessibilityKeys);
+}
+
+/// One en-light shot of the end of the Accessibility keys page (the Mouse
+/// Keys sliders, the Num Lock row and the notification-time dropdown sit
+/// below the fold). It is the last shot of that page, so its scroll never
+/// shows in another one.
+#[test]
+fn the_scenarios_include_the_end_of_the_accessibility_keys_page() {
+    let shots = scenarios();
+    let ak: Vec<&Shot> = shots
+        .iter()
+        .filter(|s| s.page == ActiveTab::AccessibilityKeys)
+        .collect();
+    let end: Vec<&&Shot> = ak
+        .iter()
+        .filter(|s| s.extra == Extra::ScrolledToEnd)
+        .collect();
+    assert_eq!(end.len(), 1, "{end:?}");
+    let end = end[0];
+    assert!(
+        end.file
+            .ends_with("-accessibility-keys-en-light-end-of-page.png"),
+        "{}",
+        end.file
+    );
+    assert_eq!(end.theme, ThemeMode::Light);
+    assert_eq!(end.lang, "en");
+    assert_eq!(end.size, WINDOW_SIZE);
+    assert_eq!(ak.last().map(|s| s.extra), Some(Extra::ScrolledToEnd));
+    // Nothing is captured after it, so its scroll cannot leak.
+    assert_eq!(shots.last().map(|s| s.extra), Some(Extra::ScrolledToEnd));
 }
 
 /// Captures every page (see the module doc). Opens a real window for about
@@ -881,6 +1050,7 @@ fn capture_every_page() {
                     since: Instant::now(),
                     frames: 0,
                 },
+                scroll: Scroll::Idle,
                 out_dir: driver_dir,
                 outcome: driver_outcome,
             }))

@@ -36,11 +36,12 @@ pub enum Icon {
     Language,
     Theme,
     Terminal,
+    Accessibility,
 }
 
 impl Icon {
     /// Every icon, for tests and galleries.
-    pub const ALL: [Icon; 28] = [
+    pub const ALL: [Icon; 29] = [
         Icon::Home,
         Icon::Associations,
         Icon::Explorer,
@@ -69,6 +70,7 @@ impl Icon {
         Icon::Language,
         Icon::Theme,
         Icon::Terminal,
+        Icon::Accessibility,
     ];
 }
 
@@ -95,14 +97,15 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ChevronDown => '\u{E70D}',
         Icon::More => '\u{E712}',
         Icon::Folder => '\u{E8B7}',
-        Icon::Startup => '\u{E7E8}',     // PowerButton
-        Icon::Environment => '\u{E943}', // Code
-        Icon::Mouse => '\u{E962}',       // Mouse
-        Icon::Effects => '\u{E771}',     // Personalize
-        Icon::Region => '\u{E774}',      // Globe
-        Icon::Language => '\u{F2B7}',    // LocaleLanguage
-        Icon::Theme => '\u{E790}',       // Color
-        Icon::Terminal => '\u{E756}',    // CommandPrompt
+        Icon::Startup => '\u{E7E8}',       // PowerButton
+        Icon::Environment => '\u{E943}',   // Code
+        Icon::Mouse => '\u{E962}',         // Mouse
+        Icon::Effects => '\u{E771}',       // Personalize
+        Icon::Region => '\u{E774}',        // Globe
+        Icon::Language => '\u{F2B7}',      // LocaleLanguage
+        Icon::Theme => '\u{E790}',         // Color
+        Icon::Terminal => '\u{E756}',      // CommandPrompt
+        Icon::Accessibility => '\u{E776}', // EaseOfAccess
     }
 }
 

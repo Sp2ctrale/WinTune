@@ -8,7 +8,10 @@ mod store;
 
 pub use account::{compare_accounts, session_account_check, AccountCheck};
 pub use spi::ApiError;
-pub(crate) use spi::{last_error, spi_get, spi_get_animation, spi_set, SetCall, WRONG_SHAPE};
+pub(crate) use spi::{
+    last_error, spi_get, spi_get_animation, spi_get_sized, spi_set, spi_set_sized, SetCall,
+    WRONG_SHAPE,
+};
 pub use store::{export_values, Snapshot, SnapshotStore, SpiBackup, SpiBackupStore};
 
 use serde::{Deserialize, Serialize};

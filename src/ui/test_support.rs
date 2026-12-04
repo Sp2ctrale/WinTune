@@ -2,6 +2,7 @@
 //! the HKCU registry sandbox (never HKLM, HKU or %ProgramData%).
 
 use super::{AppEnv, WinTuneApp};
+use crate::accessibility_keys::FakeAccessKeys;
 use crate::associations::AssocTarget;
 use crate::models::AppConfig;
 use crate::mouse_keyboard::{AccountCheck, FakeInput};
@@ -43,6 +44,9 @@ pub(super) struct TempIcons {
     settings_open_result: Arc<AtomicBool>,
     /// What the account check answers (`Same` unless a test changes it).
     account: Arc<Mutex<AccountCheck>>,
+    /// The accessibility keys the app reads and writes (never the real
+    /// ones).
+    access_keys: Arc<FakeAccessKeys>,
 }
 
 pub(super) const TEST_HIVE: &str = "S-1-5-21-test";
@@ -185,7 +189,14 @@ impl TempIcons {
                     result.load(Ordering::SeqCst)
                 })
             },
+            access_keys: self.access_keys.clone(),
+            ak_store_path: self.dir.join("accessibility-keys-backups.json"),
         }
+    }
+
+    /// The fake behind the app's accessibility keys.
+    pub(super) fn fake_access_keys(&self) -> &FakeAccessKeys {
+        &self.access_keys
     }
 
     /// The fake behind the app's mouse and keyboard settings.
@@ -274,6 +285,7 @@ impl TempIcons {
             settings_opens: Arc::default(),
             settings_open_result: Arc::new(AtomicBool::new(true)),
             account: Arc::new(Mutex::new(AccountCheck::Same)),
+            access_keys: Arc::new(FakeAccessKeys::new()),
         }
     }
 
@@ -561,6 +573,19 @@ pub(super) fn run_until_rf_scanned(app: &mut WinTuneApp, ctx: &egui::Context) {
     assert!(
         !app.rf_scan_needed && app.rf_scan_job.is_none(),
         "the region formats scan never finished"
+    );
+}
+
+/// Runs frames until no accessibility keys scan is pending or running.
+pub(super) fn run_until_ak_scanned(app: &mut WinTuneApp, ctx: &egui::Context) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while (app.ak_scan_needed || app.ak_scan_job.is_some()) && Instant::now() < deadline {
+        frame(app, ctx, RawInput::default());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !app.ak_scan_needed && app.ak_scan_job.is_none(),
+        "the accessibility keys scan never finished"
     );
 }
 

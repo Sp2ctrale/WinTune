@@ -1,1 +1,12 @@
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
 *.resx text eol=lf
+
+*.png binary
+*.ico binary
+*.jpg binary
+*.ttf binary
+*.exe binary

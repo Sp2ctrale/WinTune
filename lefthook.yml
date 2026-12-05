@@ -1,0 +1,25 @@
+# Local git hooks (https://lefthook.dev). Install once: `lefthook install`.
+# CI stays as a safety net: checks happen here first.
+
+pre-commit:
+  parallel: true
+  commands:
+    format:
+      glob: "*.rs"
+      run: cargo fmt --check
+    secrets:
+      # Skipped if gitleaks is not installed (winget install Gitleaks.Gitleaks).
+      run: >
+        if command -v gitleaks >/dev/null 2>&1;
+        then gitleaks git --pre-commit --staged --redact --no-banner;
+        else echo "gitleaks absent: secret scan skipped";
+        fi
+
+pre-push:
+  piped: true
+  commands:
+    1_block-main:
+      run: sh scripts/hooks/block-main-push.sh
+      use_stdin: true
+    2_check:
+      run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1

@@ -2,15 +2,32 @@
 
 ## Build and check
 
-```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo build --release
+One command runs the same checks as CI:
+
+```powershell
+.\scripts\check.ps1            # format, clippy, tests
+.\scripts\check.ps1 -Release   # plus the release build
 ```
 
-CI runs the same four steps on `windows-latest` (see
+CI runs the same steps on `windows-latest` (see
 `.github/workflows/ci.yml`). A PR must pass all of them.
+
+## Git hooks
+
+Checks run locally first, CI is only a safety net. Install the hooks once
+with [lefthook](https://lefthook.dev):
+
+```powershell
+winget install evilmartians.lefthook
+winget install Gitleaks.Gitleaks   # optional, secret scan
+lefthook install
+```
+
+- **pre-commit**: `cargo fmt --check` and a scan of staged files for secrets.
+- **pre-push**: refuses a push to `main` (go through a branch and a PR),
+  then runs `scripts/check.ps1`.
+
+Do not bypass them with `--no-verify`.
 
 `cargo test` works from a **non-elevated** terminal. The administrator
 manifest is embedded into the `WinTune` binary only, not into the library's

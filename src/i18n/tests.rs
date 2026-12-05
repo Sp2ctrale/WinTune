@@ -1030,6 +1030,259 @@ fn every_region_formats_message_translates_in_every_shipped_language() {
 }
 
 #[test]
+fn every_accessibility_keys_message_translates_in_every_shipped_language() {
+    use super::messages::{
+        ak_block, ak_description, ak_duration, ak_failure, ak_issue, ak_problem, ak_rule,
+        ak_seconds, ak_section, ak_title, ak_value, history_module,
+    };
+    use crate::accessibility_keys::AkId::*;
+    use crate::accessibility_keys::AkValue::{Flag, Number};
+    use crate::accessibility_keys::{
+        AkFailure, AkId, AkIssue, AkProblem, AkRule, AkSection, Block, OtherChanges,
+    };
+
+    for (code, _) in Tr::languages() {
+        let tr = Tr::new(code);
+        let titles: Vec<String> = AkId::ALL.map(|id| ak_title(tr, id)).into();
+        let unique: BTreeSet<&String> = titles.iter().collect();
+        assert_eq!(unique.len(), 18, "{code}: {titles:?}");
+        let descriptions: Vec<String> = AkId::ALL.map(|id| ak_description(tr, id)).into();
+        let unique: BTreeSet<&String> = descriptions.iter().collect();
+        assert_eq!(unique.len(), 18, "{code}: {descriptions:?}");
+        let sections: Vec<String> = AkSection::ALL.map(|s| ak_section(tr, s)).into();
+        let unique: BTreeSet<&String> = sections.iter().collect();
+        assert_eq!(unique.len(), 5, "{code}: {sections:?}");
+        let blocks: Vec<String> = Block::ALL.map(|b| ak_block(tr, b)).into();
+        let unique: BTreeSet<&String> = blocks.iter().collect();
+        assert_eq!(unique.len(), 6, "{code}: {blocks:?}");
+        assert_eq!(blocks[0], sections[0], "{code}");
+        assert_eq!(blocks[4], ak_title(tr, KeyboardCues), "{code}");
+        assert_eq!(blocks[5], ak_title(tr, NotificationTime), "{code}");
+        let mut texts = titles.clone();
+        texts.extend(descriptions);
+        texts.extend(sections);
+
+        // Each rule, with the arguments it must show.
+        let rules: [(AkRule, Vec<&str>); 3] = [
+            (AkRule::WrongShape, vec![]),
+            (AkRule::OutOfRange { min: 10, max: 360 }, vec!["10", "360"]),
+            (AkRule::NotAChoice, vec![]),
+        ];
+        let rule_texts: Vec<String> = rules.iter().map(|(r, _)| ak_rule(tr, *r)).collect();
+        let unique: BTreeSet<&String> = rule_texts.iter().collect();
+        assert_eq!(unique.len(), 3, "{code}: {rule_texts:?}");
+        for ((_, args), text) in rules.iter().zip(&rule_texts) {
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+        }
+        texts.extend(rule_texts);
+
+        let speed = ak_title(tr, MouseSpeed);
+        let sticky = ak_block(tr, Block::StickyKeys);
+        let shortcut = ak_title(tr, StickyShortcut);
+        let cues = ak_title(tr, KeyboardCues);
+        let rule = ak_rule(tr, AkRule::NotAChoice);
+        let problems: [(AkProblem, Vec<&str>); 9] = [
+            (
+                AkProblem::Invalid {
+                    id: MouseSpeed,
+                    rule: AkRule::NotAChoice,
+                },
+                vec![&speed, &rule],
+            ),
+            (AkProblem::UnknownSetting("X".into()), vec!["X"]),
+            (
+                AkProblem::UnknownSetting("mouse_speed".into()),
+                vec![&speed],
+            ),
+            (
+                AkProblem::Unreadable {
+                    block: Block::StickyKeys,
+                    code: 5,
+                },
+                vec![&sticky, "5"],
+            ),
+            (
+                AkProblem::WrongAccount {
+                    process: "X".into(),
+                    session: "Y".into(),
+                },
+                vec!["X", "Y"],
+            ),
+            (AkProblem::AccountUnknown("X".into()), vec!["X"]),
+            (AkProblem::NotSaved("X".into()), vec!["X"]),
+            (AkProblem::NoOriginal("X".into()), vec!["X"]),
+            (AkProblem::NoOriginal("mouse_speed".into()), vec![&speed]),
+        ];
+        for (problem, args) in problems {
+            let text = ak_problem(tr, &problem);
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+            assert_eq!(ak_issue(tr, &AkIssue::Problem(problem)), text);
+            texts.push(text);
+        }
+
+        let on = ak_value(tr, Some(StickyShortcut), &Flag(true));
+        let off = ak_value(tr, Some(StickyShortcut), &Flag(false));
+        let failures: [(AkFailure, Vec<&str>); 8] = [
+            (
+                AkFailure::SetFailed {
+                    block: Block::StickyKeys,
+                    code: 5,
+                },
+                vec![&sticky, "5"],
+            ),
+            (
+                AkFailure::Unreadable {
+                    block: Block::StickyKeys,
+                    code: 5,
+                },
+                vec![&sticky, "5"],
+            ),
+            (
+                AkFailure::Unverified {
+                    block: Block::StickyKeys,
+                    code: 5,
+                },
+                vec![&sticky, "5"],
+            ),
+            (
+                AkFailure::Mismatch {
+                    id: MouseSpeed,
+                    wanted: Number(120),
+                    read: Number(80),
+                },
+                vec![&speed, "120", "80"],
+            ),
+            (
+                AkFailure::OtherBitsChanged {
+                    block: Block::StickyKeys,
+                    changes: OtherChanges {
+                        bits: 0x10,
+                        fields: vec![],
+                        rows: vec![],
+                    },
+                },
+                vec![&sticky],
+            ),
+            (
+                AkFailure::OtherBitsChanged {
+                    block: Block::StickyKeys,
+                    changes: OtherChanges {
+                        bits: 0x14,
+                        fields: vec![],
+                        rows: vec![(StickyShortcut, Flag(true), Flag(false))],
+                    },
+                },
+                vec![&sticky, &shortcut, &on, &off],
+            ),
+            (AkFailure::HeldByUiEffects, vec![&cues]),
+            (AkFailure::StoreNotSaved("X".into()), vec!["X"]),
+        ];
+        for (failure, args) in failures {
+            let text = ak_failure(tr, &failure);
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+            assert_eq!(ak_issue(tr, &AkIssue::Failure(failure)), text);
+            texts.push(text);
+        }
+
+        // Every value form.
+        for id in AkId::ALL {
+            match id.is_number() {
+                true => texts.push(ak_value(tr, Some(id), &Number(60))),
+                false => {
+                    texts.push(ak_value(tr, Some(id), &Flag(true)));
+                    texts.push(ak_value(tr, Some(id), &Flag(false)));
+                }
+            }
+        }
+        for secs in [1, 5, 60, 300] {
+            texts.push(ak_duration(tr, secs));
+        }
+        texts.push(ak_seconds(tr, 3000));
+
+        let module = history_module(tr, "Accessibility keys");
+        assert_eq!(module, tr.t("history.module.accessibility_keys"), "{code}");
+        assert_ne!(module, "history.module.accessibility_keys", "{code}");
+        texts.push(module);
+
+        for text in &texts {
+            assert!(!text.is_empty() && !text.contains('{'), "{code}: {text:?}");
+            assert!(
+                !text.starts_with("ak.") && !text.starts_with("history."),
+                "{code}: looks like a bare key: {text:?}"
+            );
+        }
+    }
+
+    let en = Tr::english();
+    let value = |id: AkId, v| ak_value(en, Some(id), &v);
+    assert_eq!(value(MouseNumlock, Flag(true)), "Num Lock on");
+    assert_eq!(value(MouseNumlock, Flag(false)), "Num Lock off");
+    assert_eq!(value(StickyKeys, Flag(false)), "Off");
+    assert_eq!(value(KeyboardCues, Flag(true)), "On");
+    assert_eq!(value(MouseSpeed, Number(80)), "80");
+    assert_eq!(value(MouseAcceleration, Number(3000)), "3.0 s");
+    assert_eq!(value(MouseAcceleration, Number(1500)), "1.5 s");
+    assert_eq!(value(NotificationTime, Number(5)), "5 seconds");
+    assert_eq!(value(NotificationTime, Number(60)), "1 minute");
+    assert_eq!(value(NotificationTime, Number(300)), "5 minutes");
+    assert_eq!(value(NotificationTime, Number(10)), "10 seconds");
+    assert_eq!(value(NotificationTime, Number(1)), "1 second");
+    assert_eq!(value(NotificationTime, Number(90)), "90 seconds");
+    assert_eq!(ak_value(en, None, &Flag(true)), "On");
+    assert_eq!(ak_value(en, None, &Number(3000)), "3000");
+    assert_eq!(ak_seconds(en, 300), "0.3 s");
+    assert_eq!(ak_seconds(en, 3333), "3.3 s");
+    let fr = Tr::new("fr");
+    assert_eq!(
+        ak_value(fr, Some(MouseAcceleration), &Number(3000)),
+        "3,0 s"
+    );
+    assert_eq!(ak_duration(fr, 60), "1 minute");
+    assert_eq!(ak_duration(fr, 300), "5 minutes");
+    assert_eq!(ak_duration(fr, 5), "5 secondes");
+    assert_eq!(ak_duration(fr, 1), "1 seconde");
+    assert_eq!(
+        history_module(en, "Accessibility keys"),
+        en.t("history.module.accessibility_keys")
+    );
+    assert_eq!(
+        history_module(fr, "Accessibility keys"),
+        "Touches d'accessibilit\u{e9}"
+    );
+    assert_eq!(
+        ak_failure(
+            en,
+            &AkFailure::OtherBitsChanged {
+                block: Block::StickyKeys,
+                changes: OtherChanges {
+                    bits: 0x14,
+                    fields: vec![],
+                    rows: vec![(StickyShortcut, Flag(true), Flag(false))],
+                },
+            }
+        ),
+        "Sticky Keys: Windows changed other options. Sticky Keys shortcut is now Off (was On)"
+    );
+    assert_eq!(
+        ak_failure(
+            en,
+            &AkFailure::Mismatch {
+                id: MouseAcceleration,
+                wanted: Number(3000),
+                read: Number(2000),
+            }
+        ),
+        "Time to reach top speed: Windows kept 2.0 s instead of 3.0 s."
+    );
+}
+
+#[test]
 fn the_visual_effects_not_written_messages_translate_in_every_shipped_language() {
     use super::messages::ve_not_written;
     use crate::visual_effects::{EffectId, VeFailure};

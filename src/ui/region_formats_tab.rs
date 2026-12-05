@@ -4,6 +4,7 @@
 //! pending until Apply. The page is built on top of the app wiring in
 //! `region_formats_state.rs` and `jobs.rs`.
 
+use super::polish::{note_line, secondary_line, segmented_with_reason, title_matches};
 use super::region_formats_state::RfPreset;
 use super::{kit, polish, ActiveTab, WinTuneApp};
 use crate::i18n::messages;
@@ -12,8 +13,8 @@ use crate::region_formats::{
     digits_sample, grouping_sample, leading_zero_sample, negative_number_sample, PictureKind,
     RegionId, RfControl, RfProblem, RfSection,
 };
-use eframe::egui::{self, RichText};
-use kit::{primary_button, secondary_button, space, text_size, PillKind};
+use eframe::egui;
+use kit::{primary_button, secondary_button, space, PillKind};
 
 /// One entry of a picture or choice dropdown. `value: None` is "Custom…".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,47 +69,6 @@ struct RowModel {
     default_hint: Option<String>,
     /// "Restore original", when a snapshot exists, and why it is disabled.
     restore: Option<(String, Option<String>)>,
-}
-
-/// `query` is trimmed and lower case; empty matches everything.
-fn title_matches(query: &str, title: &str) -> bool {
-    query.is_empty() || title.to_lowercase().contains(query)
-}
-
-fn secondary_line(ui: &mut egui::Ui, text: &str) {
-    let p = kit::current_palette(ui.ctx());
-    ui.label(
-        RichText::new(text)
-            .size(text_size::SECONDARY)
-            .color(p.text_secondary),
-    );
-}
-
-fn note_line(ui: &mut egui::Ui, text: &str) {
-    let p = kit::current_palette(ui.ctx());
-    ui.label(
-        RichText::new(text)
-            .size(text_size::BODY)
-            .color(p.text_secondary),
-    );
-}
-
-/// `kit::segmented`, greyed out and showing `reason` on hover while one is
-/// given (as on Visual effects). Whether the user picked another option.
-fn segmented_with_reason<T: PartialEq + Copy>(
-    ui: &mut egui::Ui,
-    value: &mut T,
-    options: &[(T, &str)],
-    reason: Option<&str>,
-) -> bool {
-    let resp = ui
-        .add_enabled_ui(reason.is_none(), |ui| kit::segmented(ui, value, options))
-        .inner;
-    let resp = match reason {
-        Some(reason) => resp.on_disabled_hover_text(reason),
-        None => resp,
-    };
-    resp.changed()
 }
 
 impl WinTuneApp {

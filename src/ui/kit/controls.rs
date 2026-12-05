@@ -125,7 +125,8 @@ fn paint_slider(ui: &Ui, response: &Response, fraction: f32, enabled: bool) {
 
 /// A horizontal slider over `(min, max, step)`, with `label` (the value as
 /// the page words it) right of the track. The knob moves a copy clamped into
-/// the span, so a value outside it stays until the user moves the knob:
+/// the span and rounded to the steps, so a value outside the span or off its
+/// steps stays until the user moves the knob:
 /// `*value` changes only when the returned response `changed()`. Given a
 /// reason, it is greyed out, ignores input and shows the reason on hover.
 pub fn slider(
@@ -137,7 +138,13 @@ pub fn slider(
 ) -> Response {
     let (min, max, step) = spec;
     let enabled = disabled_reason.is_none();
-    let mut local = (*value).clamp(min, max);
+    // Start egui on the value already rounded to its steps (the rounding of
+    // its own `set_value`), so its snap is a no-op and `changed()` only
+    // reports a real move.
+    let step = step.max(1);
+    let clamped = (*value).clamp(min, max);
+    let mut local =
+        (min + ((clamped - min) as f64 / f64::from(step)).round() as u32 * step).min(max);
     let width = super::surfaces::fitted_width(ui, SLIDER_WIDTH, SLIDER_MIN_WIDTH);
     let track_ui = |ui: &mut Ui, local: &mut u32| {
         ui.spacing_mut().slider_width = width;

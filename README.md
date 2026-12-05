@@ -1,7 +1,7 @@
 # WinTune
 
 WinTune is a Windows 10/11 desktop app for customizing the system. Every change it
-makes can be undone. It has nine modules:
+makes can be undone. It has ten modules:
 
 - **File associations**: custom icons, the double-click action (open in your
   editor or run the script), right-click verbs, and Explorer preview metadata.
@@ -37,6 +37,11 @@ makes can be undone. It has nine modules:
   live through the Windows API and read back, with live previews, two presets
   (ISO 8601 and Format defaults), a Windows default and a Restore original for
   each format.
+- **Accessibility keys**: Sticky Keys, Filter Keys, Toggle Keys and Mouse Keys
+  with their shortcuts (the Shift-five-times prompt), a few options each, key
+  underlines and how long notifications stay, applied live through the Windows
+  API and read back, with a preset that turns off all four shortcuts and a
+  Restore original for each setting.
 
 Built with Rust and [egui](https://github.com/emilk/egui). The interface is
 available in English and Français, and the theme follows Windows (or can be
@@ -487,6 +492,55 @@ old "Customize format" dialog.
 Details and the evidence for each claim are in
 [docs/registry-reference.md](docs/registry-reference.md#region-formats).
 
+## Accessibility keys
+
+The **Accessibility keys** page has five sections: **Sticky Keys** (the feature,
+its Shift-five-times shortcut, locking a modifier pressed twice, turning it off
+when two keys are pressed together, a sound), **Filter Keys** (the feature, its
+hold-right-Shift shortcut, a click sound), **Toggle Keys** (the feature and its
+Num Lock shortcut), **Mouse Keys** (the feature, its shortcut, speed,
+acceleration, Ctrl and Shift modifiers, and whether Num Lock on or off moves the
+pointer) and **Keyboard and notifications** (underlined access keys and how long
+notifications stay). They are the options of Settings > Accessibility >
+Keyboard, and of the old Ease of Access Center.
+
+- **Live apply.** As for Mouse & keyboard, WinTune does not write the registry.
+  It asks Windows to change each setting (`SystemParametersInfoW`) and reads it
+  back. Sticky Keys, Filter Keys, Toggle Keys and Mouse Keys are each one block
+  that Windows reads and writes whole, so WinTune reads the block, changes only
+  the options you chose, writes it and reads it again. If Windows changed any
+  other option in the block, the report names it.
+- **Turn off all shortcuts.** One button in the page header. It sets the four
+  shortcuts to off, so a game or a long key press no longer brings up the Sticky
+  Keys or Filter Keys prompt. It fills in pending choices only; nothing is
+  applied until you press Apply, and the features themselves stay as they are.
+- **The Filter Keys question.** Turning Filter Keys on makes the keyboard ignore
+  brief or repeated key presses, so Apply asks first. The question states the
+  timings Windows uses on this PC and how to turn Filter Keys off again.
+- **Restore original.** Once WinTune has changed a setting, the `...` menu of
+  its row has **Restore original** (the value it had before). Windows documents
+  no default for these settings, so there is no Windows default item.
+- **Safety.** If WinTune runs as another account than the one signed in, the
+  sections are replaced by a banner ("WinTune runs as ..., but ... is signed
+  in") and nothing changes, because the settings would be saved for the wrong
+  account.
+- **Undo.** In **History**, **Saved originals** has an **Accessibility keys**
+  group, with a row per setting. Every apply and restore is logged under
+  "Accessibility keys". The Home tile reads "{n} accessibility settings changed
+  by WinTune". The Filter Keys note on the Mouse & keyboard page has an **Open
+  Accessibility keys** button.
+- **The `.reg` file.** Each apply also writes a `.reg` file of the values in
+  `HKCU\Control Panel\Accessibility` (and its `StickyKeys`, `Keyboard Response`,
+  `ToggleKeys` and `MouseKeys` subkeys) and `HKCU\Control Panel\Desktop` to
+  `reg-backups`. It is a last resort and WinTune never imports it. Do not
+  double-click it: importing it writes the registry behind Windows' back (running
+  programs are not told), and it also reverts bits in `Desktop` that belong to
+  Visual effects and Mouse & keyboard, and the Filter Keys timings. Use
+  **Restore original** instead.
+
+Details and the evidence for each claim are in
+[docs/registry-reference.md](docs/registry-reference.md#accessibility-keys).
+
 ## Safety and undo
 
 Before anything is written:
@@ -533,7 +587,7 @@ leave that key alone.
 
 The **History** page lists every operation and, under **Saved originals**,
 every snapshot WinTune holds. You can restore one item, or a whole group
-(File associations, Explorer & Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats). Each restore asks
+(File associations, Explorer & Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Accessibility keys). Each restore asks
 first. Restoring a renamed environment variable brings back both names
 together. Restoring an extension puts it back to its exact pre-WinTune state. It
 also removes every ProgID that WinTune created, including ones you renamed
@@ -555,6 +609,7 @@ Everything lives in `%ProgramData%\Wintune`:
 | `mouse-keyboard-backups.json` | The value each Mouse & keyboard setting had before WinTune changed it, per user |
 | `visual-effects-backups.json` | The value each Visual effects setting had before WinTune changed it, per user, with the companions of UI effects marked |
 | `region-formats-backups.json` | The value each Region format had before WinTune changed it, per user, with the regional format it was saved under |
+| `accessibility-keys-backups.json` | The value each Accessibility keys setting had before WinTune changed it, per user |
 | `history.jsonl` | One line per operation (apply, rollback, restore), shown by the **History** page |
 | `reg-backups\*.reg` | `.reg` safety net written before each apply |
 | `gallery.pak` | Optional compressed icon pack, built from the icon folder |
@@ -573,9 +628,10 @@ Icons used by associations are copied to `%ProgramData%\ico`.
 | `startup` | Startup apps engine (scan of the Run keys and Startup folders, `StartupApproved` switch, apply, restore) on an injectable `StartupTarget` |
 | `environment` | Environment variables engine (`path` and `rules` are pure; `scan` reads `HKCU\Environment` and the system key; `engine` applies, restores and broadcasts) on an injectable `EnvTarget` |
 | `mouse_keyboard` | Mouse & keyboard engine (catalog, `store`, `backend` with the real `SystemParametersInfoW` calls, `engine` for scan, apply with readback and restore) on an injectable `InputApi`; it writes no registry value |
-| `sysparams` | What Mouse & keyboard, Visual effects and Region formats share: `SettingValue` and `Shape`, the raw `SystemParametersInfoW` GET and SET calls, the account check, the generic snapshot store `SnapshotStore<V>`, the `WM_SETTINGCHANGE` timeout and the read-only `.reg` export |
+| `sysparams` | What Mouse & keyboard, Visual effects, Region formats and Accessibility keys share: `SettingValue` and `Shape`, the raw `SystemParametersInfoW` GET and SET calls (and the sized ones for structures), the account check, the generic snapshot store `SnapshotStore<V>`, the `WM_SETTINGCHANGE` timeout and the read-only `.reg` export |
 | `visual_effects` | Visual effects engine (catalog with gates and ranges, `store`, `backend` with the real calls and the fake, `engine` for scan, apply with the master's companions and readback, and restore) on an injectable `EffectsApi`; it writes no registry value |
 | `region_formats` | Region formats engine (catalog with the `LCTYPE` descriptors, `validate` for the rules and the quote scan, `samples` for the number and currency samples, `store`, `backend` with the real `SetLocaleInfoW` / `GetLocaleInfoEx` calls and the fake, `engine` for scan, apply with readback and restore) on an injectable `RegionApi`; it writes no registry value |
+| `accessibility_keys` | Accessibility keys engine (catalog with `Block`s, `blocks` for the pure read-modify-write and readback, `validate`, `store`, `backend` with the real sized `SystemParametersInfoW` calls and the fake, `engine` for scan, apply with readback and restore) on an injectable `AccessKeysApi`; it writes no registry value |
 | `persist` | JSON stores: a missing file is empty, a corrupt or unreadable file is a `LoadError` (a code the UI translates), saves are atomic |
 | `history` | Operation log (`history.jsonl`): append one line per operation, read the most recent |
 | `models` | Config and backup data types, `ThemeMode`, plus the default rules |
@@ -584,7 +640,7 @@ Icons used by associations are copied to `%ProgramData%\ico`.
 | `detector` | VS Code, WSL and user-hive detection |
 | `clock` | Local timestamps |
 | `i18n` | Translations: `.resx` catalogs in `i18n/`, the `Tr` handle, and engine message codes turned into text |
-| `ui` | egui interface, one file per page (`home`, `associations_tab`, `tweaks_tab` for both tweak pages, `context_menu_tab`, `startup_tab`, `environment_tab`, `mouse_keyboard_tab`, `visual_effects_tab`, `region_formats_tab`, `gallery_tab` for Icons, `history_panel`, `settings`), `originals` (History's saved originals), `icon_grid` (the shared icon grid) and `icon_picker` (the dialog that sets a rule's icon), plus `shell` (navigation and action bars), `autosave`, `confirm`, `rule_status`, `jobs`, and `kit/`, the design kit that holds the theme and every control |
+| `ui` | egui interface, one file per page (`home`, `associations_tab`, `tweaks_tab` for both tweak pages, `context_menu_tab`, `startup_tab`, `environment_tab`, `mouse_keyboard_tab`, `visual_effects_tab`, `region_formats_tab`, `accessibility_keys_tab`, `gallery_tab` for Icons, `history_panel`, `settings`), `originals` (History's saved originals), `icon_grid` (the shared icon grid) and `icon_picker` (the dialog that sets a rule's icon), plus `shell` (navigation and action bars), `autosave`, `confirm`, `rule_status`, `jobs`, and `kit/`, the design kit that holds the theme and every control |
 | `main.rs` | Window setup only |
 
 Apply, rollback and pack building run on a background thread, a progress bar
@@ -640,7 +696,7 @@ The binary is not code-signed yet, so SmartScreen may warn on first launch.
   operation history. Still to do: a diff preview before applying, and config
   import/export.
 - **Customization modules**: Explorer & Taskbar, Start & Privacy, Context
-  menu, Startup apps and Environment variables are built on the snapshot engine, and Mouse & keyboard, Visual effects and Region formats on the
+  menu, Startup apps and Environment variables are built on the snapshot engine, and Mouse & keyboard, Visual effects, Region formats and Accessibility keys on the
   Windows settings API with their own snapshot stores. More can follow, built on the same
   snapshot and rollback ideas.
 - **Phase 4**: the release workflow (draft releases from tags) is done. Still to do: an installer and code signing.

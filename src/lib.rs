@@ -1,6 +1,7 @@
 //! WinTune core library: everything that touches the registry or the file
 //! system lives here so it can be unit-tested without the GUI.
 
+pub mod accessibility_keys;
 pub mod associations;
 pub mod backups;
 pub mod clock;

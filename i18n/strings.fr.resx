@@ -1900,7 +1900,7 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
     <value>Tapez ici pour tester la répétition</value>
   </data>
   <data name="mk.filter_keys" xml:space="preserve">
-    <value>Les touches filtres sont activées : Windows peut utiliser ses propres réglages de répétition. Désactivez-les dans Paramètres &gt; Accessibilité &gt; Clavier.</value>
+    <value>Les touches filtres sont activées : Windows peut utiliser ses propres réglages de répétition.</value>
   </data>
   <data name="mk.up_to_date" xml:space="preserve">
     <value>Tous les changements sont appliqués</value>
@@ -2717,5 +2717,335 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   </data>
   <data name="report.restored_region_formats_one" xml:space="preserve">
     <value>{0} format restauré</value>
+  </data>
+  <data name="job.apply_accessibility_keys" xml:space="preserve">
+    <value>Application des touches d'accessibilité…</value>
+  </data>
+  <data name="job.restore_accessibility_keys" xml:space="preserve">
+    <value>Restauration des touches d'accessibilité…</value>
+  </data>
+  <data name="job.name.apply_accessibility_keys" xml:space="preserve">
+    <value>L'application des touches d'accessibilité</value>
+  </data>
+  <data name="job.name.restore_accessibility_keys" xml:space="preserve">
+    <value>La restauration des touches d'accessibilité</value>
+  </data>
+  <data name="report.applied_accessibility_keys" xml:space="preserve">
+    <value>{0} paramètres appliqués</value>
+  </data>
+  <data name="report.applied_accessibility_keys_one" xml:space="preserve">
+    <value>{0} paramètre appliqué</value>
+  </data>
+  <data name="report.restored_accessibility_keys" xml:space="preserve">
+    <value>{0} paramètres restaurés</value>
+  </data>
+  <data name="report.restored_accessibility_keys_one" xml:space="preserve">
+    <value>{0} paramètre restauré</value>
+  </data>
+  <data name="history.module.accessibility_keys" xml:space="preserve">
+    <value>Touches d'accessibilité</value>
+  </data>
+  <data name="ak.scan_failed" xml:space="preserve">
+    <value>Impossible de lire les paramètres d'accessibilité : {0}</value>
+  </data>
+  <data name="ak.apply_blocked_invalid" xml:space="preserve">
+    <value>Corrigez d'abord les valeurs en rouge</value>
+  </data>
+  <data name="ak.section.sticky" xml:space="preserve">
+    <value>Touches rémanentes</value>
+  </data>
+  <data name="ak.section.filter" xml:space="preserve">
+    <value>Touches filtres</value>
+  </data>
+  <data name="ak.section.toggle" xml:space="preserve">
+    <value>Touches bascules</value>
+  </data>
+  <data name="ak.section.mouse" xml:space="preserve">
+    <value>Touches souris</value>
+  </data>
+  <data name="ak.section.keyboard" xml:space="preserve">
+    <value>Clavier et notifications</value>
+  </data>
+  <data name="ak.title.sticky_keys" xml:space="preserve">
+    <value>Touches rémanentes</value>
+  </data>
+  <data name="ak.title.sticky_shortcut" xml:space="preserve">
+    <value>Raccourci des touches rémanentes</value>
+  </data>
+  <data name="ak.title.sticky_lock" xml:space="preserve">
+    <value>Verrouiller une touche de modification pressée deux fois</value>
+  </data>
+  <data name="ak.title.sticky_two_keys_off" xml:space="preserve">
+    <value>Désactiver les touches rémanentes quand deux touches sont pressées ensemble</value>
+  </data>
+  <data name="ak.title.sticky_sound" xml:space="preserve">
+    <value>Son pour les touches de modification</value>
+  </data>
+  <data name="ak.title.filter_keys" xml:space="preserve">
+    <value>Touches filtres</value>
+  </data>
+  <data name="ak.title.filter_shortcut" xml:space="preserve">
+    <value>Raccourci des touches filtres</value>
+  </data>
+  <data name="ak.title.filter_beep" xml:space="preserve">
+    <value>Bip quand une touche est pressée ou acceptée</value>
+  </data>
+  <data name="ak.title.toggle_keys" xml:space="preserve">
+    <value>Touches bascules</value>
+  </data>
+  <data name="ak.title.toggle_shortcut" xml:space="preserve">
+    <value>Raccourci des touches bascules</value>
+  </data>
+  <data name="ak.title.mouse_keys" xml:space="preserve">
+    <value>Touches souris</value>
+  </data>
+  <data name="ak.title.mouse_shortcut" xml:space="preserve">
+    <value>Raccourci des touches souris</value>
+  </data>
+  <data name="ak.title.mouse_speed" xml:space="preserve">
+    <value>Vitesse maximale du pointeur</value>
+  </data>
+  <data name="ak.title.mouse_acceleration" xml:space="preserve">
+    <value>Temps pour atteindre la vitesse maximale</value>
+  </data>
+  <data name="ak.title.mouse_modifiers" xml:space="preserve">
+    <value>Ctrl accélère, Maj ralentit</value>
+  </data>
+  <data name="ak.title.mouse_numlock" xml:space="preserve">
+    <value>Le pavé numérique déplace le pointeur quand</value>
+  </data>
+  <data name="ak.title.keyboard_cues" xml:space="preserve">
+    <value>Souligner les touches d'accès</value>
+  </data>
+  <data name="ak.title.notification_time" xml:space="preserve">
+    <value>Masquer les notifications après</value>
+  </data>
+  <data name="ak.desc.sticky_keys" xml:space="preserve">
+    <value>Appuyez sur Maj, Ctrl, Alt ou la touche Windows l'une après l'autre au lieu de les maintenir ensemble.</value>
+  </data>
+  <data name="ak.desc.sticky_shortcut" xml:space="preserve">
+    <value>Appuyez cinq fois sur Maj pour activer ou désactiver les touches rémanentes.</value>
+  </data>
+  <data name="ak.desc.sticky_lock" xml:space="preserve">
+    <value>Une touche de modification pressée deux fois reste enfoncée jusqu'au troisième appui.</value>
+  </data>
+  <data name="ak.desc.sticky_two_keys_off" xml:space="preserve">
+    <value>Les touches rémanentes se désactivent quand une touche de modification et une autre touche sont pressées en même temps.</value>
+  </data>
+  <data name="ak.desc.sticky_sound" xml:space="preserve">
+    <value>Émet un son quand une touche de modification est pressée, verrouillée ou relâchée.</value>
+  </data>
+  <data name="ak.desc.filter_keys" xml:space="preserve">
+    <value>Ignore les frappes brèves ou répétées et ralentit la répétition des touches.</value>
+  </data>
+  <data name="ak.desc.filter_shortcut" xml:space="preserve">
+    <value>Maintenez Maj droite 8 secondes pour activer ou désactiver les touches filtres.</value>
+  </data>
+  <data name="ak.desc.filter_beep" xml:space="preserve">
+    <value>Émet un bip quand une touche est pressée, puis quand elle est acceptée.</value>
+  </data>
+  <data name="ak.desc.toggle_keys" xml:space="preserve">
+    <value>Émet un son quand Verr Maj, Verr Num ou Arrêt défil est pressée.</value>
+  </data>
+  <data name="ak.desc.toggle_shortcut" xml:space="preserve">
+    <value>Maintenez Verr Num 5 secondes pour activer ou désactiver les touches bascules.</value>
+  </data>
+  <data name="ak.desc.mouse_keys" xml:space="preserve">
+    <value>Déplace le pointeur avec le pavé numérique.</value>
+  </data>
+  <data name="ak.desc.mouse_shortcut" xml:space="preserve">
+    <value>Alt gauche + Maj gauche + Verr Num active ou désactive les touches souris.</value>
+  </data>
+  <data name="ak.desc.mouse_speed" xml:space="preserve">
+    <value>Vitesse du pointeur une fois sa vitesse maximale atteinte.</value>
+  </data>
+  <data name="ak.desc.mouse_acceleration" xml:space="preserve">
+    <value>Temps que met le pointeur pour atteindre sa vitesse maximale.</value>
+  </data>
+  <data name="ak.desc.mouse_modifiers" xml:space="preserve">
+    <value>Maintenez Ctrl pour accélérer le pointeur et Maj pour le ralentir.</value>
+  </data>
+  <data name="ak.desc.mouse_numlock" xml:space="preserve">
+    <value>Le pavé numérique déplace le pointeur quand Verr Num est activé, ou quand il est désactivé.</value>
+  </data>
+  <data name="ak.desc.keyboard_cues" xml:space="preserve">
+    <value>Souligne toujours les lettres de raccourci des menus et des boîtes de dialogue, pas seulement quand Alt est maintenue.</value>
+  </data>
+  <data name="ak.desc.notification_time" xml:space="preserve">
+    <value>Durée d'affichage des notifications avant leur fermeture.</value>
+  </data>
+  <data name="ak.value.on" xml:space="preserve">
+    <value>Activé</value>
+  </data>
+  <data name="ak.value.off" xml:space="preserve">
+    <value>Désactivé</value>
+  </data>
+  <data name="ak.value.numlock_on" xml:space="preserve">
+    <value>Verr Num activé</value>
+  </data>
+  <data name="ak.value.numlock_off" xml:space="preserve">
+    <value>Verr Num désactivé</value>
+  </data>
+  <data name="ak.value.seconds" xml:space="preserve">
+    <value>{0} secondes</value>
+  </data>
+  <data name="ak.value.seconds_one" xml:space="preserve">
+    <value>{0} seconde</value>
+  </data>
+  <data name="ak.value.minutes_one" xml:space="preserve">
+    <value>{0} minute</value>
+  </data>
+  <data name="ak.value.minutes" xml:space="preserve">
+    <value>{0} minutes</value>
+  </data>
+  <data name="ak.value.seconds_short" xml:space="preserve">
+    <value>{0} s</value>
+  </data>
+  <data name="ak.decimal_point" xml:space="preserve">
+    <value>,</value>
+  </data>
+  <data name="ak.rule.wrong_shape" xml:space="preserve">
+    <value>Cette valeur n'a pas le bon type</value>
+  </data>
+  <data name="ak.rule.out_of_range" xml:space="preserve">
+    <value>Doit être entre {0} et {1}</value>
+  </data>
+  <data name="ak.rule.not_a_choice" xml:space="preserve">
+    <value>Ne fait pas partie des durées proposées</value>
+  </data>
+  <data name="ak.problem.invalid" xml:space="preserve">
+    <value>{0} : {1}</value>
+  </data>
+  <data name="ak.problem.unknown" xml:space="preserve">
+    <value>{0} est un paramètre que cette version de WinTune ne connaît pas.</value>
+  </data>
+  <data name="ak.problem.unreadable" xml:space="preserve">
+    <value>{0} : Windows n'a pas pu lire ces paramètres (erreur {1}).</value>
+  </data>
+  <data name="ak.problem.no_original" xml:space="preserve">
+    <value>{0} : aucune valeur d'origine n'est enregistrée.</value>
+  </data>
+  <data name="ak.problem.wrong_account" xml:space="preserve">
+    <value>WinTune s'exécute en tant que {0}, mais c'est {1} qui a ouvert la session. Les touches d'accessibilité seraient enregistrées pour le mauvais compte.</value>
+  </data>
+  <data name="ak.problem.account_unknown" xml:space="preserve">
+    <value>WinTune ne peut pas savoir quel compte a ouvert la session ({0}) : il ne modifie donc pas les touches d'accessibilité.</value>
+  </data>
+  <data name="ak.problem.not_saved" xml:space="preserve">
+    <value>Rien n'a été appliqué : les valeurs d'origine ou la sauvegarde .reg n'ont pas pu être enregistrées ({0}).</value>
+  </data>
+  <data name="ak.failure.set" xml:space="preserve">
+    <value>{0} : Windows a refusé le changement (erreur {1}).</value>
+  </data>
+  <data name="ak.failure.unreadable" xml:space="preserve">
+    <value>{0} : non écrit, car WinTune n'a pas pu le relire (erreur {1}).</value>
+  </data>
+  <data name="ak.failure.unverified" xml:space="preserve">
+    <value>{0} : WinTune n'a pas pu relire les paramètres (erreur {1}).</value>
+  </data>
+  <data name="ak.failure.mismatch" xml:space="preserve">
+    <value>{0} : Windows a gardé {1} au lieu de {2}.</value>
+  </data>
+  <data name="ak.failure.other_bits_changed" xml:space="preserve">
+    <value>{0} : Windows a modifié d'autres options.</value>
+  </data>
+  <data name="ak.failure.other_row" xml:space="preserve">
+    <value>{0} vaut maintenant {1} (avant : {2})</value>
+  </data>
+  <data name="ak.failure.held_by_ui_effects" xml:space="preserve">
+    <value>{0} : Windows peut le garder désactivé tant que les effets d'interface sont désactivés sur la page Effets visuels.</value>
+  </data>
+  <data name="ak.failure.store" xml:space="preserve">
+    <value>Le changement est fait, mais les valeurs d'origine n'ont pas pu être mises à jour : {0}</value>
+  </data>
+  <data name="ak.confirm.filter_on.title" xml:space="preserve">
+    <value>Activer les touches filtres ?</value>
+  </data>
+  <data name="ak.confirm.filter_on.button" xml:space="preserve">
+    <value>Activer les touches filtres</value>
+  </data>
+  <data name="ak.confirm.filter_on.intro" xml:space="preserve">
+    <value>Le clavier peut ignorer les frappes brèves ou répétées.</value>
+  </data>
+  <data name="ak.confirm.filter_on.wait" xml:space="preserve">
+    <value>Une touche doit être maintenue {0} pour compter.</value>
+  </data>
+  <data name="ak.confirm.filter_on.delay" xml:space="preserve">
+    <value>La répétition commence après {0}.</value>
+  </data>
+  <data name="ak.confirm.filter_on.repeat" xml:space="preserve">
+    <value>Puis la touche se répète toutes les {0}.</value>
+  </data>
+  <data name="ak.confirm.filter_on.bounce" xml:space="preserve">
+    <value>Une touche pressée de nouveau dans les {0} est ignorée.</value>
+  </data>
+  <data name="ak.confirm.filter_on.shortcut" xml:space="preserve">
+    <value>Désactivez les touches filtres sur cette page, ou maintenez Maj droite 8 secondes.</value>
+  </data>
+  <data name="ak.confirm.filter_on.shortcut_off" xml:space="preserve">
+    <value>Le raccourci Maj droite est désactivé : désactivez les touches filtres ici ou dans Paramètres.</value>
+  </data>
+  <data name="ak.restore_title" xml:space="preserve">
+    <value>Restaurer les paramètres d'origine ?</value>
+  </data>
+  <data name="ak.restore_message" xml:space="preserve">
+    <value>{0} retrouveront la valeur qu'ils avaient avant que WinTune les modifie.</value>
+  </data>
+  <data name="ak.restore_message_one" xml:space="preserve">
+    <value>{0} : la valeur d'avant les changements de WinTune sera rétablie.</value>
+  </data>
+  <data name="ak.restore_many" xml:space="preserve">
+    <value>{0} paramètres</value>
+  </data>
+  <data name="ak.original_desc" xml:space="preserve">
+    <value>Valeur d'origine : {0}, enregistrée le {1}</value>
+  </data>
+  <data name="home.accessibility_keys_status" xml:space="preserve">
+    <value>{0} paramètres d'accessibilité modifiés par WinTune</value>
+  </data>
+  <data name="home.accessibility_keys_status_one" xml:space="preserve">
+    <value>{0} paramètre d'accessibilité modifié par WinTune</value>
+  </data>
+  <data name="mk.open_accessibility_keys" xml:space="preserve">
+    <value>Ouvrir Touches d'accessibilité</value>
+  </data>
+  <data name="nav.accessibility_keys" xml:space="preserve">
+    <value>Touches d'accessibilité</value>
+  </data>
+  <data name="ak.subtitle" xml:space="preserve">
+    <value>Touches rémanentes, filtres, bascules et souris, avec leurs raccourcis, chacune avec une annulation.</value>
+  </data>
+  <data name="ak.header_note" xml:space="preserve">
+    <value>Les changements s'appliquent quand vous cliquez sur Appliquer et sont conservés à la déconnexion.</value>
+  </data>
+  <data name="ak.preset.shortcuts_off" xml:space="preserve">
+    <value>Désactiver tous les raccourcis</value>
+  </data>
+  <data name="ak.preset.shortcuts_off_hover" xml:space="preserve">
+    <value>Seulement les raccourcis : les fonctions restent telles quelles.</value>
+  </data>
+  <data name="ak.current" xml:space="preserve">
+    <value>Actuel : {0}</value>
+  </data>
+  <data name="ak.pill.not_applied" xml:space="preserve">
+    <value>Non appliqué</value>
+  </data>
+  <data name="ak.note.filter_shortcut_off" xml:space="preserve">
+    <value>Les touches filtres sont activées : sans ce raccourci, désactivez-les depuis cette page ou Paramètres.</value>
+  </data>
+  <data name="ak.search" xml:space="preserve">
+    <value>Rechercher un réglage</value>
+  </data>
+  <data name="ak.scanning" xml:space="preserve">
+    <value>Lecture de vos paramètres d'accessibilité…</value>
+  </data>
+  <data name="ak.no_match" xml:space="preserve">
+    <value>Aucun paramètre ne correspond à votre recherche.</value>
+  </data>
+  <data name="ak.up_to_date" xml:space="preserve">
+    <value>Tous les changements sont appliqués</value>
+  </data>
+  <data name="ak.nothing_to_apply" xml:space="preserve">
+    <value>Rien à appliquer</value>
   </data>
 </root>

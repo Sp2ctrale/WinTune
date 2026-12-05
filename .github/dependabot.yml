@@ -1,0 +1,18 @@
+# Dependabot version updates for the GitHub Actions used by the workflows.
+# They are pinned to commit SHAs, so this is what keeps them current.
+#
+# Cargo crates get security updates only (turned on in the repository
+# settings), not version updates: egui and windows-sys bumps change APIs and
+# are done by hand, one PR each.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    open-pull-requests-limit: 2

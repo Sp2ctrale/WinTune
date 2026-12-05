@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 30
     steps:
       # Third-party actions are pinned to a commit SHA; Dependabot bumps them.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
@@ -64,7 +64,7 @@ jobs:
           $hash = (Get-FileHash dist/WinTune.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  WinTune.exe" | Out-File -Encoding ascii -NoNewline dist/WinTune.exe.sha256
 
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           draft: true
           name: WinTune ${{ github.ref_name }}

@@ -135,3 +135,6 @@ until every shipped language has it.
 - Keep one coherent change per PR, and explain what changed and why.
 - Squash-merge once CI is green.
 - Releases come from `v*` tags (see the README).
+- Branch names, the protection of `main`, the repository settings and the
+  Actions rules are in [docs/github-rules.md](docs/github-rules.md).
+- Report security problems privately: see [SECURITY.md](SECURITY.md).

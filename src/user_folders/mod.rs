@@ -14,6 +14,7 @@ mod fake;
 mod issues;
 mod paths;
 mod policy;
+mod restore;
 mod store;
 mod validate;
 
@@ -24,5 +25,6 @@ pub use facts::*;
 pub use issues::*;
 pub use paths::*;
 pub use policy::*;
+pub use restore::*;
 pub use store::*;
 pub use validate::*;

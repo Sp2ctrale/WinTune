@@ -12,7 +12,7 @@ use crate::sysparams::{last_error, ApiError};
 use std::marker::PhantomData;
 use windows_sys::core::{GUID, PWSTR};
 use windows_sys::Win32::Foundation::{
-    ERROR_INVALID_DATA, MAX_PATH, RPC_E_CHANGED_MODE, S_FALSE, S_OK,
+    ERROR_INVALID_DATA, ERROR_INVALID_NAME, MAX_PATH, RPC_E_CHANGED_MODE, S_FALSE, S_OK,
 };
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
 use windows_sys::Win32::System::Com::{
@@ -101,6 +101,18 @@ impl Drop for TaskMem {
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
+}
+
+/// The NUL-terminated text `set` hands to `SHSetKnownFolderPath`. An
+/// interior NUL would end the string early, so Windows would redirect to
+/// a prefix of the validated path: `ERROR_INVALID_NAME` instead.
+fn set_text(path: &str) -> Result<Vec<u16>, ApiError> {
+    if path.contains('\0') {
+        return Err(ApiError {
+            code: ERROR_INVALID_NAME,
+        });
+    }
+    Ok(wide(path))
 }
 
 /// The text up to the first NUL; bad UTF-16 is `ERROR_INVALID_DATA`.
@@ -224,9 +236,9 @@ impl FoldersApi for ShellFolders {
     }
 
     fn set(&self, id: UfId, path: &str) -> Result<(), ApiError> {
+        let text = set_text(path)?;
         let _com = ComScope::enter()?;
         let guid = id.guid();
-        let text = wide(path);
         // SAFETY: `guid` and the NUL-terminated `text` outlive the call;
         // flags 0 and a NULL token (current user) as spec 3.2 documents.
         let hr = unsafe { SHSetKnownFolderPath(&guid, 0, std::ptr::null_mut(), text.as_ptr()) };
@@ -281,6 +293,17 @@ mod tests {
     use crate::user_folders::{is_inside, normalize_path};
     use windows_sys::Win32::Foundation::E_OUTOFMEMORY;
     use windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED;
+
+    #[test]
+    fn a_path_with_a_nul_never_reaches_set() {
+        for path in ["D:\\Data\0Evil", "\0", "D:\\Data\0"] {
+            assert_eq!(set_text(path), Err(ApiError { code: 123 }), "{path:?}");
+        }
+        let text = set_text(r"D:\Data").unwrap();
+        assert_eq!(text, wide(r"D:\Data"));
+        assert_eq!(text.iter().filter(|&&u| u == 0).count(), 1);
+        assert_eq!(text.last(), Some(&0));
+    }
 
     #[test]
     fn only_fixed_and_removable_drives_are_probed() {

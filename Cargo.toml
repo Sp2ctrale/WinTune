@@ -33,6 +33,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security_Authentication_Identity",
     "Win32_Globalization",
     "Win32_UI_Accessibility",
+    "Win32_System_Com",
 ] }
 raw-window-handle = "0.6"
 image = { version = "0.25", default-features = false, features = ["ico", "png", "bmp"] }

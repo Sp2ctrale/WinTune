@@ -5,14 +5,18 @@
 //! only `SHSetKnownFolderPath` changes these locations, and files are never
 //! moved.
 
+mod backend;
 mod catalog;
 mod facts;
 mod issues;
 mod paths;
+mod policy;
 mod validate;
 
+pub use backend::*;
 pub use catalog::*;
 pub use facts::*;
 pub use issues::*;
 pub use paths::*;
+pub use policy::*;
 pub use validate::*;

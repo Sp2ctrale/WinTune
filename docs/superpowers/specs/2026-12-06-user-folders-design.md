@@ -11,8 +11,9 @@ tagged DOCUMENTED / OBSERVED / FOLKLORE, summarised in section 3, plus the
 Learn pages fetched for this spec (3.10) and the windows-sys 0.59.0 sources
 in the cargo registry. Learn pages are named by their path under
 `https://learn.microsoft.com/en-us/`; the evidence table of 3.10 gives every
-URL in full. French name: "Dossiers personnels". Section 9.1 is left for
-the builder-check rulings.
+URL in full. French name: "Dossiers personnels". Section 9.1 holds the
+builder-check rulings R1 to R12 (controller calls), folded into the
+sections they touch and marked **(ruling Rn)** there.
 
 ## 1. Intent
 
@@ -211,7 +212,9 @@ backend casts once, and a catalog test pins each value.
   `COINIT_MULTITHREADED` (0), `COINIT_DISABLE_OLE1DDE` (4) are in
   `Win32/System/Com/mod.rs` (lines 84, 52, 88, 210, 209), behind the
   feature **`Win32_System_Com`** (its `Cargo.toml` line 189, depends on
-  `Win32_System`). `RPC_E_CHANGED_MODE` (0x80010106) and `S_FALSE` are in
+  `Win32_System`). `COINIT` is `i32` while `CoInitializeEx` takes
+  `dwcoinit: u32`, so the backend casts the two `COINIT_*` values once, as
+  it does the `KF_FLAG_*` values of 3.4 **(ruling R12)**. `RPC_E_CHANGED_MODE` (0x80010106) and `S_FALSE` are in
   `Win32_Foundation` (already on). `SHGetKnownFolderPath` (line 540),
   `SHSetKnownFolderPath` (line 679), every `FOLDERID_*` and `KF_FLAG_*`
   are in `Win32_UI_Shell` (already on), with no extra `cfg` gate
@@ -405,10 +408,18 @@ a bad one)**.
   starting with key(B) followed by `\` (or key(B) being a drive root).
 - **Final form:** `std::fs::canonicalize` on an existing path resolves
   junctions, symbolic links and 8.3 short names (`PROGRA~1`). Its `\\?\`
-  prefix is removed; a `\\?\UNC\` result means a network path. Every
-  overlap and protected-location rule of 5.3 is checked on both the
+  prefix is removed; a `\\?\UNC\` result means a network path. Any other
+  final form (for example `\\?\Volume{GUID}\…`, a volume with no drive
+  letter) is refused as `NotAbsolute` and never compared **(ruling R6)**.
+  Every overlap and protected-location rule of 5.3 is checked on both the
   accepted form and the final form, and a hit in either refuses. A path
   that does not exist (only the Windows default, 5.7) has no final form.
+- **Which form is used where (ruling R1):** the SET receives the accepted
+  normal form; the pending choice, the confirmation, the snapshot and the
+  readback comparison (by key) all use it too. The final form is used only
+  to check the rules of 5.3, never written, shown or stored. So a folder
+  picked through a junction or an 8.3 name is written as the user picked
+  it.
 - **Environment strings:** WinTune never expands or writes `%…%` forms.
   The GET returns full paths (E1); the SET receives full paths, and Windows
   decides whether to store an environment-string form (3.2).
@@ -425,10 +436,13 @@ translated in `i18n/messages.rs`.
 
 For a target path T of folder F (decisions; details are spec calls as
 marked):
-1. **Form** (5.2): `Empty`, `NotAbsolute`, `NetworkPath`, `NotCanonical`,
-   `TrailingSpaceOrDot`, `TooLong`.
-2. **Exists and is a directory:** `Missing`, `NotADirectory`. Waived only
-   when T is F's Windows default (5.7).
+1. **Form** (5.2): `Empty`, `NotAbsolute`, `NetworkPath`,
+   `RelativeComponent` (a `.` or `..` component; the earlier name
+   `NotCanonical` is gone, ruling R1), `TrailingSpaceOrDot`, `TooLong`.
+2. **Exists and is a directory:** `Missing`, `NotADirectory`. Only
+   `Missing` is waived, and only when T is F's Windows default (5.7);
+   `NotADirectory` always refuses, so a file at the default path is never
+   made a folder's location **(ruling R3)**.
 3. **Fixed drive:** `GetDriveTypeW` on T's volume root must return
    `DRIVE_FIXED`; anything else is `NotFixedDrive` (removable, network,
    CD-ROM, RAM disk, unknown, no root) **(spec call: decisions "refuse
@@ -495,8 +509,12 @@ trait FoldersApi: Send + Sync {
   `create_current`: the same with `KF_FLAG_CREATE` only, which creates the
   folder's current path when it is missing and returns it (5.7). Each frees
   `p` with `CoTaskMemFree` on every path, success or not (E1). A failed
-  HRESULT is an `ApiError` with that code; a path whose UTF-16 does not
-  decode is `ERROR_INVALID_DATA` (13), as Region formats does.
+  HRESULT is an `ApiError` with that code (`hr as u32`); a path whose
+  UTF-16 does not decode is `ERROR_INVALID_DATA` (13), as Region formats
+  does. The module's English and translated texts print a code with the
+  high bit set (a failed HRESULT) as `0x{:08X}` (0x80070005), and any
+  other code (a Win32 code: 13, `GetLastError`, an I/O error) in decimal
+  as the other modules do **(ruling R9)**.
 - `set`: `SHSetKnownFolderPath(&guid, 0, NULL, wide(path))` (3.2). A
   failed HRESULT is an `ApiError`.
 - `places`: the profile, the six protected locations of 5.3 rule 7, and the
@@ -515,15 +533,28 @@ trait FoldersApi: Send + Sync {
   page)**. A key that exists but cannot be read is an error, never "not
   set" (project rule, `regsnap`) **(spec call: HKCU only for
   `DisablePersonalDirChange`, its documented scope; cost: a machine-scope
-  copy of the value under HKLM, if one exists, is ignored)**.
-- `probe`: `PathFacts { kind: Dir | NotDir | Missing | Unreadable(code),
+  copy of the value under HKLM, if one exists, is ignored)**. These rules
+  live in a function `read_policy(hkcu: &RegTarget, hklm: &RegTarget)` that
+  the real backend calls with `RegTarget::current_user()` and
+  `RegTarget::local_machine()`; tests call it with two sandbox targets under
+  `HKCU\Software\WinTuneTest\<unique>` (the HKLM key simulated under the
+  sandbox base), so every case (missing key, missing value, 0, non-zero,
+  another type, unreadable key) is tested without the real hives
+  **(ruling R8)**.
+- `probe`: `PathFacts { kind: Dir | NotDir | Missing | NotProbed | Unreadable(code),
   drive: u32 (GetDriveTypeW), volume_root: Option<String>, final_path:
   Option<String> }` from `std::fs::metadata`, `GetVolumePathNameW` (buffer
   of `MAX_PATH` units, the volume root keeps its trailing backslash for
   `GetDriveTypeW`, E16, E17) and `std::fs::canonicalize` (5.2). It never
   creates, opens for writing or lists anything. The engine and the page
   only call it on a path that passed the form rules of 5.2, so it never
-  sees a UNC or device path.
+  sees a UNC or device path. It calls `GetDriveTypeW` on the drive root
+  (`X:\`) first; when that is not `DRIVE_FIXED` it returns at once with the
+  drive type, `kind: NotProbed`, no volume root and no final form: no
+  metadata, no volume path, no canonicalize, so a mapped network drive is
+  never touched. Validation checks rule 3 (fixed drive) before rule 2, so
+  such a path is refused as `NotFixedDrive`, never as `Missing`
+  **(ruling R5)**.
 - **COM scope (spec call):** every real method that calls a known-folder
   function opens a guard: `CoInitializeEx(NULL, COINIT_MULTITHREADED |
   COINIT_DISABLE_OLE1DDE)`; on S_OK or S_FALSE the guard calls
@@ -565,11 +596,16 @@ On the job worker thread (decisions, mirroring Region formats):
 2. **Policy:** `policy()`; a read error is `PolicyUnknown(code)`;
    `DisablePersonalDirChange` set is `PolicyBlocked`. Both refuse.
 3. **Read:** `get` of all six folders (the overlap rules need the
-   untouched ones), `places()`, and `get_default` of each touched folder
-   whose choice is "Windows default". Any failure is `Unreadable { what,
+   untouched ones), `places()`, and `get_default` of every touched folder
+   **(ruling R4)**. A failed `get` or `places()` is `Unreadable { what,
    code }` and refuses **(spec call: an untouched folder that cannot be
    read blocks the Apply, since an overlap with it cannot be ruled out;
-   cost: one locked row blocks the others)**.
+   cost: one locked row blocks the others)**. A failed `get_default`
+   refuses only a `WindowsDefault` choice (`Unreadable`); for a picked
+   folder it only means the choice is not treated as the default (5.7)
+   **(ruling R4)**. Then the probes: each touched folder's live path,
+   unless it starts with `\\` (already a network lock), and each target
+   **(ruling R2)**.
 4. **Validate** every change (5.3) against these fresh reads and fresh
    probes, and the locks of 5.9: a touched folder whose live path is in a
    OneDrive folder is `ManagedByOneDrive { id, by_policy }`, one whose live
@@ -648,9 +684,11 @@ confirmation (5.8) has the same layout with "Restore {0} folders?" and
   the shown path already equals it, when its GET failed (hover: the error)
   or when the row is locked (5.9). Choosing it sets a pending
   `UfChoice::WindowsDefault`; nothing is written until Apply.
-- **Validation:** the rules of 5.3 apply to the default path except rule 2
-  (it may be missing) **(spec call: the default is Windows' own folder
-  inside the profile; cost: none)**. Rule 5 still applies: a default that
+- **Validation:** the rules of 5.3 apply to the default path, except that
+  it may be missing **(spec call: the default is Windows' own folder
+  inside the profile; cost: none)**. Only `Missing` is waived: a default
+  path that exists but is not a directory is refused `NotADirectory`
+  **(ruling R3)**. Rule 5 still applies: a default that
   another folder occupies is refused.
 - **Creating it (decision, with Conflict):** the decisions say to pass
   `KF_FLAG_CREATE` only for the Windows default path. **Conflict:** Learn
@@ -679,7 +717,10 @@ From a row or History, after the confirmation of 5.6 (decisions):
    longer exists: {path}. Choose Windows default instead." (decision: no
    recreating); overlap with another folder (rule 5 of 5.3, with the
    restored ids' stored paths as their pending paths) as `Invalid { id,
-   rule }`.
+   rule }`. This also refuses an original that was nested in another
+   folder (Music at `D:\Docs\Music` with Documents at `D:\Docs`): the E12
+   risk outweighs "not a new choice"; the rule's text names the other
+   folder, and the reference doc records the case **(ruling R11)**.
 4. **Reduced rules (spec call):** a restore checks only existence, overlap
    and the locks. It does not apply the network, fixed-drive, drive-root,
    system-location or OneDrive-target rules: the stored path is where the
@@ -709,7 +750,12 @@ From a row or History, after the confirmation of 5.6 (decisions):
   the policy alone, so a Desktop that is not in OneDrive stays editable
   under `KFMBlockOptOut`, which forces only folders kept in OneDrive, E10;
   cost: a OneDrive folder that 3.7 cannot locate is not locked, checklist
-  item 12)**.
+  item 12)**. Because reads pass `KF_FLAG_DONT_VERIFY`, `FOLDERID_SkyDrive`
+  still returns `%USERPROFILE%\OneDrive` after OneDrive is unlinked or
+  uninstalled, so a folder left inside it stays locked and the note's
+  advice cannot be followed. v1 keeps the rule; the reference doc names
+  the case and checklist item 11 records it for the owner **(ruling
+  R10)**.
 - **A folder on a network path** (its live path starts with `\\`, or its
   volume is `DRIVE_REMOTE`): read-only, pill "On a network location", note
   "Change it with the tools your organization provides." **(spec call:
@@ -727,8 +773,14 @@ policy, account }`: per folder `get`, `get_default`, the `probe` of the
 live path (for the "Folder missing" pill and the network lock), and the
 `probe` of the snapshot path when one exists (for the menu items of 5.12)
 **(spec call; cost: one probe per snapshot)**; `places()`; `policy()`;
-the account check. A failed `get` locks the row (control disabled, error on
-hover); a failed `get_default` disables only the "Windows default" item. A
+the account check; and the `probe` of each default path that was read
+(job thread), for rules 3, 4 and 6 to 8 on the page and the "(Windows will
+create it)" line of 5.6 **(ruling R2)**. A failed `get` locks the row
+(control disabled, error on hover); a failed `get_default` disables only
+the "Windows default" item. A failed `places()` means rules 6 to 8 cannot
+run: every pending choice shows an "Unreadable" note and Apply is
+disabled with that reason; a Restore still goes to the engine, which
+refuses with `Unreadable` **(ruling R7)**. A
 scan drops the pending choices of rows it locks, and those equal to the
 live path, as Accessibility keys' ruling R6. No change listener
 **(spec call, as the other modules; cost: a change made in Explorer while
@@ -919,7 +971,9 @@ passes `.\scripts\check.ps1` before it is pushed.
 Fake backend and temp folders only; never a real SET (decision).
 - **Catalog:** six ids in catalog order; keys unique and pinned; `from_key`
   round trip; each GUID equals its windows-sys constant and the GUID text
-  of 3.3; the five flag values of 3.4 equal their windows-sys constants;
+  of 3.3 (`windows_sys::core::GUID` has no `PartialEq` or `Debug`, so the
+  test compares `data1` to `data4`, or `u128`s, through a local helper,
+  ruling R12); the five flag values of 3.4 equal their windows-sys constants;
   local `DRIVE_FIXED` is 3.
 - **Paths (pure):** `/` read as `\`; `D:\` kept, `D:\x\` trimmed; doubled
   `\` collapsed; drive letter upper-cased; `\\server\share`, `\\?\C:\x`,
@@ -937,7 +991,10 @@ Fake backend and temp folders only; never a real SET (decision).
   and its parent refused and a profile subfolder accepted, each protected
   location equal / inside / containing, inside a OneDrive folder, a hit on
   the final form only (a junction into Program Files), a Windows default
-  that is missing accepted.
+  that is missing accepted and one that is a file refused `NotADirectory`
+  (ruling R3), a `NotProbed` path on a non-fixed drive refused
+  `NotFixedDrive` (ruling R5), a `\\?\Volume{…}` final form refused
+  `NotAbsolute` (ruling R6).
 - **Store:** the JSON shape pinned (5.11); the other modules' byte pins
   unchanged.
 - **Engine (`FakeFolders`):** each refusal (account, policy set, policy
@@ -1058,7 +1115,9 @@ spec calls.
 11. On a machine with OneDrive backing up Desktop, Documents or Pictures:
     those rows show "Backed up by OneDrive" and cannot be changed; record
     what OneDrive shows. With `KFMBlockOptOut`=1 (test machine) the pill
-    reads "Managed by your organization". Result: ______
+    reads "Managed by your organization". Then unlink OneDrive (test
+    account) and rescan: record whether the rows stay "Backed up by
+    OneDrive" (expected in v1, ruling R10). Result: ______
 12. With a work or school OneDrive: the folder is found (its path matches
     `OneDriveCommercial`) and rows inside it are locked (O3). Result:
     ______
@@ -1110,5 +1169,60 @@ until the checklist is run.
 
 ### 9.1 Builder-check rulings
 
-Placeholder: the builder check and the controller's rulings will be
-written here and marked **(ruling Rn)** where they apply.
+The builder check (2026-12-06) found no blocking gap and eleven minor
+ones, each with a default. Every ruling below is a **controller call**: R1
+to R11 take the check's default as written, R12 records two code facts.
+Each is folded into the section it touches and marked there.
+
+- **R1 (5.2, 5.3 rule 1): the accepted form is what is written.** The SET
+  receives the accepted normal form; the pending choice, the confirmation,
+  the snapshot and the readback key use it too. The final form
+  (`canonicalize`) is used only for the rule checks. `NotCanonical` is
+  renamed `RelativeComponent`: the refusal of a `.` or `..` component.
+- **R2 (5.5 step 3, 5.10): probes of the default and of live paths.** The
+  scan also probes each default path it read (job thread), so the page can
+  check rules 3, 4 and 6 to 8 on a "Windows default" choice and show
+  "(Windows will create it)". The engine probes each touched folder's live
+  path (unless it starts with `\\`) and each target before validating.
+- **R3 (5.3 rule 2, 5.7): the Windows-default waiver covers only
+  `Missing`.** `NotADirectory` always refuses, the default included, so a
+  file named like the default never becomes a folder's location.
+- **R4 (5.5 step 3): `get_default` of every touched folder.** A failure
+  refuses only a `WindowsDefault` choice; for a picked folder it only means
+  the choice is not treated as the default.
+- **R5 (5.4 `probe`, 5.10): drive type first.** `probe` calls
+  `GetDriveTypeW` on the drive root first and, when it is not
+  `DRIVE_FIXED`, returns at once (`kind: NotProbed`, the drive type only):
+  no metadata, no volume path, no canonicalize, so a mapped network drive
+  never stalls the UI thread. Validation checks rule 3 before rule 2, so
+  such a path reads `NotFixedDrive`.
+- **R6 (5.2): other final forms are refused.** A final form that is
+  neither `\\?\X:\…` nor `\\?\UNC\…` (for example `\\?\Volume{GUID}\…`) is
+  refused as `NotAbsolute` and never compared. (The check's default named
+  `Unreadable` or `NotAbsolute`; `NotAbsolute` is chosen because no error
+  code exists to report.)
+- **R7 (5.10): `places()` failure at scan time.** Rules 6 to 8 cannot run:
+  every pending choice shows an "Unreadable" note and Apply is disabled
+  with that reason; a Restore still goes to the engine, which refuses with
+  `Unreadable`. (Page behaviour, PR 2; the scan keeps the `Result`.)
+- **R8 (5.4 `policy`): `read_policy(hkcu, hklm)`.** The policy rules
+  (missing key or value, 0, non-zero, another type, unreadable key) live
+  in `read_policy(hkcu: &RegTarget, hklm: &RegTarget) -> Result<PolicyState,
+  ApiError>`; the real backend passes `RegTarget::current_user()` and
+  `RegTarget::local_machine()`, tests pass two targets under the HKCU
+  sandbox.
+- **R9 (5.4): HRESULT codes print in hex.** `ApiError { code: hr as u32 }`;
+  this module's English and translated texts print a code with the high
+  bit set as `0x{:08X}`, every other code (Win32: 13, `GetLastError`, I/O)
+  in decimal.
+- **R10 (5.9, 7.4 item 11): the OneDrive lock after OneDrive is gone.**
+  Kept as specified for v1; the reference doc names the case (a folder
+  left in `%USERPROFILE%\OneDrive` stays locked after unlinking) and
+  checklist item 11 records it for the owner.
+- **R11 (5.8): a nested original is still refused on Restore.** The
+  rule-5 overlap check stays (E12 risk); the `Invalid` text names the
+  other folder, and the reference doc records the case.
+- **R12 (3.5, 7.1): two code facts.** `COINIT_*` are `i32` in windows-sys
+  and need a cast to `u32` like the `KF_FLAG_*` values;
+  `windows_sys::core::GUID` has no `PartialEq` (nor `Debug`), so tests
+  compare its fields (or a local helper that turns it into a `u128`).

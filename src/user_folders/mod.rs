@@ -9,8 +9,10 @@ mod catalog;
 mod facts;
 mod issues;
 mod paths;
+mod validate;
 
 pub use catalog::*;
 pub use facts::*;
 pub use issues::*;
 pub use paths::*;
+pub use validate::*;

@@ -3201,4 +3201,76 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   <data name="uf.failure.store" xml:space="preserve">
     <value>Le changement est fait, mais les emplacements d'origine n'ont pas pu être mis à jour : {0}</value>
   </data>
+  <data name="job.apply_user_folders" xml:space="preserve">
+    <value>Modification des dossiers personnels…</value>
+  </data>
+  <data name="job.restore_user_folders" xml:space="preserve">
+    <value>Restauration des dossiers personnels…</value>
+  </data>
+  <data name="job.name.apply_user_folders" xml:space="preserve">
+    <value>La modification des dossiers personnels</value>
+  </data>
+  <data name="job.name.restore_user_folders" xml:space="preserve">
+    <value>La restauration des dossiers personnels</value>
+  </data>
+  <data name="report.applied_user_folders" xml:space="preserve">
+    <value>{0} dossiers modifiés</value>
+  </data>
+  <data name="report.applied_user_folders_one" xml:space="preserve">
+    <value>{0} dossier modifié</value>
+  </data>
+  <data name="report.restored_user_folders" xml:space="preserve">
+    <value>{0} dossiers restaurés</value>
+  </data>
+  <data name="report.restored_user_folders_one" xml:space="preserve">
+    <value>{0} dossier restauré</value>
+  </data>
+  <data name="uf.scan_failed" xml:space="preserve">
+    <value>Impossible de lire l'emplacement des dossiers : {0}</value>
+  </data>
+  <data name="uf.apply_blocked_invalid" xml:space="preserve">
+    <value>Corrigez d'abord les dossiers en rouge</value>
+  </data>
+  <data name="uf.unknown_location" xml:space="preserve">
+    <value>emplacement inconnu</value>
+  </data>
+  <data name="uf.confirm.title" xml:space="preserve">
+    <value>Modifier {0} dossiers ?</value>
+  </data>
+  <data name="uf.confirm.title_one" xml:space="preserve">
+    <value>Modifier {0} dossier ?</value>
+  </data>
+  <data name="uf.confirm.restore_title" xml:space="preserve">
+    <value>Restaurer {0} dossiers ?</value>
+  </data>
+  <data name="uf.confirm.restore_title_one" xml:space="preserve">
+    <value>Restaurer {0} dossier ?</value>
+  </data>
+  <data name="uf.confirm.line" xml:space="preserve">
+    <value>{0} : {1} → {2}</value>
+  </data>
+  <data name="uf.confirm.default" xml:space="preserve">
+    <value>(emplacement par défaut de Windows)</value>
+  </data>
+  <data name="uf.confirm.will_create" xml:space="preserve">
+    <value>(Windows le créera)</value>
+  </data>
+  <data name="uf.confirm.files_stay" xml:space="preserve">
+    <value>Les fichiers déjà présents dans les anciens dossiers y restent. WinTune ne déplace, ne copie et ne supprime aucun fichier.</value>
+  </data>
+  <data name="uf.confirm.open_programs" xml:space="preserve">
+    <value>Les programmes ouverts peuvent continuer à utiliser les anciens dossiers jusqu'à leur redémarrage.</value>
+  </data>
+  <data name="uf.confirm.desktop" xml:space="preserve">
+    <value>Votre bureau affichera le nouveau dossier. Les raccourcis et fichiers actuellement sur le bureau restent dans l'ancien dossier.</value>
+  </data>
+  <data name="uf.confirm.button" xml:space="preserve">
+    <value>Modifier les dossiers</value>
+  </data>
+  <data name="uf.confirm.restore_button" xml:space="preserve">
+    <value>Restaurer les dossiers</value>
+  </data>
+  <data name="uf.confirm.restore_blocked" xml:space="preserve">
+    <value>{0} ne peut pas encore revenir : {1} occupe cet emplacement. Déplacez d'abord {1} ailleurs, puis restaurez {0}.</value>
+  </data>
 </root>

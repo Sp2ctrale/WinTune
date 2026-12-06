@@ -24,6 +24,8 @@ pub use backend::*;
 pub use catalog::*;
 pub use engine::*;
 pub use facts::*;
+#[cfg(test)]
+pub(crate) use fake::*;
 pub use issues::*;
 pub use paths::*;
 pub use pending::*;

@@ -10,8 +10,8 @@ use super::engine::{
     forget_and_save, gate, lock_problem, probe_if_local, read_live, write_and_read_back,
 };
 use super::{
-    check_forms, check_overlap, lock_of, normalize_path, PathFacts, PathKind, UfBackupStore,
-    UfContext, UfId, UfOptions, UfProblem, UfReport, UfRule,
+    check_forms, check_overlap, final_forms, lock_of, normalize_path, PathFacts, PathKind,
+    UfBackupStore, UfContext, UfId, UfOptions, UfProblem, UfReport, UfRule,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,6 +95,7 @@ pub fn restore_user_folders(
     // catalog order after pass 2.
     let mut refused: BTreeMap<UfId, UfProblem> = BTreeMap::new();
     let mut survivors: BTreeMap<UfId, Candidate> = BTreeMap::new();
+    let mut live_probes: BTreeMap<UfId, PathFacts> = BTreeMap::new();
     for &id in &wanted {
         let Some(stored) = store.original(user, id.key()) else {
             refused.insert(id, UfProblem::NoOriginal(id.key().to_string()));
@@ -102,7 +103,9 @@ pub fn restore_user_folders(
         };
         let live_path = live.get(&id).map_or("", String::as_str);
         let live_facts = probe_if_local(api, live_path);
-        if let Some(lock) = lock_of(id, live_path, live_facts.as_ref(), &places, &policy) {
+        let lock = lock_of(id, live_path, live_facts.as_ref(), &places, &policy);
+        live_probes.extend(live_facts.map(|f| (id, f)));
+        if let Some(lock) = lock {
             refused.insert(id, lock_problem(id, lock));
             continue;
         }
@@ -119,14 +122,18 @@ pub fn restore_user_folders(
     // Pass 2: each original is checked against every folder's live path
     // (a refused or failed id stays where it is, and a SET lands while the
     // others are still there, as in Apply) and against the other survivors'
-    // originals. An id refused here still counts for the others.
+    // originals, and their final forms when probed. An id refused here
+    // still counts for the others.
     let pending: BTreeMap<UfId, String> = survivors
         .iter()
         .map(|(&id, c)| (id, c.accepted.clone()))
         .collect();
+    let originals = survivors.iter().map(|(&id, c)| (id, &c.facts));
+    let finals = final_forms(live_probes.iter().map(|(&id, f)| (id, f)).chain(originals));
     let ctx = UfContext {
         live: &live,
         pending: &pending,
+        finals: &finals,
         places: &places,
     };
     for (&id, c) in &survivors {
@@ -446,6 +453,30 @@ mod tests {
             })]
         );
         assert_eq!(h.sets(), [(Downloads, r"D:\A".to_string())]);
+    }
+
+    #[test]
+    fn an_original_behind_another_live_junction_is_refused() {
+        let mut h = H::new();
+        h.fake.put(Music, r"D:\MLink");
+        h.fake.put_facts(
+            r"D:\MLink",
+            dir_facts(r"D:\MLink", 3, Some(r"\\?\E:\RealMusic")),
+        );
+        h.fake.put_facts(
+            r"E:\RealMusic",
+            dir_facts(r"E:\RealMusic", 3, Some(r"\\?\E:\RealMusic")),
+        );
+        h.snap("music", r"C:\Users\Demo\Music");
+        h.snap("downloads", r"E:\RealMusic");
+
+        let r = h.restore(&["downloads", "music"]);
+
+        assert_eq!(
+            r.issues,
+            [invalid(Downloads, UfRule::SameAsOther { other: Music })]
+        );
+        assert_eq!(h.sets(), [(Music, r"C:\Users\Demo\Music".to_string())]);
     }
 
     #[test]

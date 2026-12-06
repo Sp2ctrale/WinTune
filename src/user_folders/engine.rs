@@ -7,9 +7,10 @@
 //! Restore reuses the `pub(super)` steps.
 
 use super::{
-    account_problem, check_target, english_issue, export_user_folders, lock_of, normalize_path,
-    same_path, save_uf_store, FoldersApi, PathFacts, Places, PolicyState, UfBackupStore, UfChange,
-    UfChoice, UfContext, UfFailure, UfId, UfIssue, UfLock, UfProblem, UfRead,
+    account_problem, check_target, english_issue, export_user_folders, final_forms, lock_of,
+    normalize_path, same_path, save_uf_store, FoldersApi, PathFacts, Places, PolicyState,
+    UfBackupStore, UfChange, UfChoice, UfContext, UfFailure, UfId, UfIssue, UfLock, UfProblem,
+    UfRead,
 };
 use crate::associations::OperationReport;
 use crate::backups::RegTarget;
@@ -428,9 +429,11 @@ pub fn apply_user_folders(
         .iter()
         .map(|(&id, t)| (id, t.path.clone()))
         .collect();
+    let finals = final_forms(live_facts.iter().chain(&facts).map(|(&id, f)| (id, f)));
     let ctx = UfContext {
         live: &live,
         pending: &pending,
+        finals: &finals,
         places: &places,
     };
     for (&id, t) in &targets {
@@ -1246,6 +1249,41 @@ mod tests {
         );
         let r = h.apply(&[pick(Music, r"D:\Link")]);
         assert_eq!(r.issues, [invalid(Music, UfRule::SystemLocation)]);
+        assert!(writes(&h.fake).is_empty());
+    }
+
+    #[test]
+    fn overlap_sees_the_other_folders_final_forms() {
+        // Two junction names that lead to one directory.
+        let mut h = H::new();
+        for link in [r"D:\LinkA", r"D:\LinkB"] {
+            h.fake
+                .put_facts(link, path_facts(PathKind::Dir, link, Some(r"\\?\E:\Data")));
+        }
+        let r = h.apply(&[pick(Music, r"D:\LinkA"), pick(Downloads, r"D:\LinkB")]);
+        assert_eq!(
+            r.issues,
+            [
+                invalid(Downloads, UfRule::SameAsOther { other: Music }),
+                invalid(Music, UfRule::SameAsOther { other: Downloads }),
+            ]
+        );
+        assert!(writes(&h.fake).is_empty());
+
+        // The real directory behind another touched folder's live junction.
+        let mut h = H::new();
+        h.fake.put(Music, r"D:\MLink");
+        h.fake.put_facts(
+            r"D:\MLink",
+            path_facts(PathKind::Dir, r"D:\MLink", Some(r"\\?\E:\RealMusic")),
+        );
+        h.fake.add_dir(r"D:\NewM");
+        h.fake.add_dir(r"E:\RealMusic");
+        let r = h.apply(&[pick(Music, r"D:\NewM"), pick(Downloads, r"E:\RealMusic")]);
+        assert_eq!(
+            r.issues,
+            [invalid(Downloads, UfRule::SameAsOther { other: Music })]
+        );
         assert!(writes(&h.fake).is_empty());
     }
 

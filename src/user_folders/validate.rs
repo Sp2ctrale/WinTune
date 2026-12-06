@@ -14,16 +14,40 @@ pub struct UfContext<'a> {
     /// The targets of the other changes in this Apply, or the stored paths
     /// of the other pass-1 survivors in a Restore.
     pub pending: &'a BTreeMap<UfId, String>,
+    /// The local final forms of the live and pending paths that were
+    /// probed (`final_forms`), so two names of one directory (a junction)
+    /// meet in the overlap rules.
+    pub finals: &'a BTreeMap<UfId, Vec<String>>,
     pub places: &'a Places,
+}
+
+/// The local final form of a probe, when its canonical path has one.
+fn local_final(facts: &PathFacts) -> Option<String> {
+    match facts.final_path.as_deref().map(final_form) {
+        Some(FinalForm::Local(f)) => Some(f),
+        _ => None,
+    }
 }
 
 /// `[target]` plus the local final form when the canonical path has one.
 pub fn check_forms(target: &str, facts: &PathFacts) -> Vec<String> {
     let mut forms = vec![target.to_string()];
-    if let Some(FinalForm::Local(f)) = facts.final_path.as_deref().map(final_form) {
-        forms.push(f);
-    }
+    forms.extend(local_final(facts));
     forms
+}
+
+/// The local final form of each probe, gathered by id, for
+/// `UfContext::finals`. A probe without one adds nothing.
+pub fn final_forms<'f>(
+    probes: impl IntoIterator<Item = (UfId, &'f PathFacts)>,
+) -> BTreeMap<UfId, Vec<String>> {
+    let mut finals: BTreeMap<UfId, Vec<String>> = BTreeMap::new();
+    for (id, facts) in probes {
+        if let Some(f) = local_final(facts) {
+            finals.entry(id).or_default().push(f);
+        }
+    }
+    finals
 }
 
 /// The first rule `target` (an accepted form) breaks, in spec 5.3 order.
@@ -92,13 +116,13 @@ pub fn check_target(
     None
 }
 
-/// Overlap of `form` with every other folder's live and pending path.
+/// Overlap of `form` with every other folder's live and pending path, and
+/// with their final forms when known: a hit on either is the same rule.
 pub fn check_overlap(id: UfId, form: &str, ctx: &UfContext) -> Option<UfRule> {
     for other in UfId::ALL.into_iter().filter(|g| *g != id) {
-        for p in [ctx.live.get(&other), ctx.pending.get(&other)]
-            .into_iter()
-            .flatten()
-        {
+        let written = [ctx.live.get(&other), ctx.pending.get(&other)];
+        let finals = ctx.finals.get(&other).into_iter().flatten();
+        for p in written.into_iter().flatten().chain(finals) {
             if path_key(form) == path_key(p) {
                 return Some(UfRule::SameAsOther { other });
             }
@@ -186,6 +210,7 @@ mod tests {
         let ctx = UfContext {
             live,
             pending,
+            finals: &BTreeMap::new(),
             places: &places,
         };
         check_target(id, target, facts, is_default, &ctx)
@@ -317,6 +342,74 @@ mod tests {
                 &swap
             ),
             Some(UfRule::SameAsOther { other: UfId::Music })
+        );
+    }
+
+    /// `check` with the other folders' final forms as Apply gathers them.
+    fn check_with_finals(
+        target: &str,
+        facts: &PathFacts,
+        pending: &BTreeMap<UfId, String>,
+        probed: &[(UfId, PathFacts)],
+    ) -> Option<UfRule> {
+        let (places, live) = (places(), live());
+        let finals = final_forms(probed.iter().map(|(id, f)| (*id, f)));
+        let ctx = UfContext {
+            live: &live,
+            pending,
+            finals: &finals,
+            places: &places,
+        };
+        check_target(UfId::Downloads, target, facts, false, &ctx)
+    }
+
+    fn junction(path: &str, to: &str) -> PathFacts {
+        PathFacts {
+            final_path: Some(format!(r"\\?\{to}")),
+            ..dir(path)
+        }
+    }
+
+    #[test]
+    fn two_junctions_to_one_directory_are_the_same_folder() {
+        let pending = BTreeMap::from([(UfId::Music, r"D:\LinkA".to_string())]);
+        let probed = [(UfId::Music, junction(r"D:\LinkA", r"E:\Data"))];
+        let target = junction(r"D:\LinkB", r"E:\Data");
+        assert_eq!(
+            check_with_finals(r"D:\LinkB", &target, &pending, &probed),
+            Some(UfRule::SameAsOther { other: UfId::Music })
+        );
+        let inside = junction(r"D:\LinkB", r"E:\Data\Sub");
+        assert_eq!(
+            check_with_finals(r"D:\LinkB", &inside, &pending, &probed),
+            Some(UfRule::InsideOther { other: UfId::Music })
+        );
+        // Without the other's final form the two names look apart.
+        assert_eq!(check_with_finals(r"D:\LinkB", &target, &pending, &[]), None);
+    }
+
+    #[test]
+    fn a_target_behind_another_folders_live_junction_is_that_folder() {
+        let probed = [(UfId::Music, junction(r"C:\Users\U\Music", r"E:\RealMusic"))];
+        let none = BTreeMap::new();
+        assert_eq!(
+            check_with_finals(r"E:\RealMusic", &dir(r"E:\RealMusic"), &none, &probed),
+            Some(UfRule::SameAsOther { other: UfId::Music })
+        );
+        let parent = r"E:\Media";
+        let probed = [(UfId::Music, junction(r"C:\Users\U\Music", r"E:\Media\M"))];
+        assert_eq!(
+            check_with_finals(parent, &dir(parent), &none, &probed),
+            Some(UfRule::ContainsOther { other: UfId::Music })
+        );
+        // A form that is not local (UNC, volume GUID) adds nothing.
+        let unc = PathFacts {
+            final_path: Some(r"\\?\UNC\srv\m".into()),
+            ..dir(r"C:\Users\U\Music")
+        };
+        assert_eq!(
+            final_forms([(UfId::Music, &unc)].into_iter()),
+            BTreeMap::new()
         );
     }
 

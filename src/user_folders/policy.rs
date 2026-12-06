@@ -128,6 +128,22 @@ mod tests {
         );
     }
 
+    /// Only a 4-byte `REG_DWORD` 0 is off: zero bytes of another type or
+    /// size count as set (never fight a policy).
+    #[test]
+    fn only_a_four_byte_dword_zero_is_off() {
+        let read = |vtype: RegType, bytes: &[u8]| {
+            classify_value(Ok(RegValue {
+                bytes: bytes.to_vec(),
+                vtype,
+            }))
+        };
+        assert_eq!(read(RegType::REG_DWORD, &[0, 0, 0, 0]), Ok(false));
+        assert_eq!(read(RegType::REG_BINARY, &[0, 0, 0, 0]), Ok(true));
+        assert_eq!(read(RegType::REG_DWORD, &[0; 8]), Ok(true));
+        assert_eq!(read(RegType::REG_QWORD, &[0; 8]), Ok(true));
+    }
+
     #[test]
     fn an_unreadable_value_is_an_error() {
         assert_eq!(

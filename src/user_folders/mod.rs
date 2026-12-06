@@ -7,6 +7,7 @@
 
 mod backend;
 mod catalog;
+mod engine;
 mod facts;
 #[cfg(test)]
 mod fake;
@@ -18,6 +19,7 @@ mod validate;
 
 pub use backend::*;
 pub use catalog::*;
+pub use engine::*;
 pub use facts::*;
 pub use issues::*;
 pub use paths::*;

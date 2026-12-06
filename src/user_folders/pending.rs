@@ -269,13 +269,17 @@ mod tests {
             kind: PathKind::Missing,
             ..dir(r"C:\Users\U\Music")
         };
-        s.folders.get_mut(&UfId::Music).unwrap().live_facts = Some(missing);
+        let music = s.folders.get_mut(&UfId::Music).unwrap();
+        music.live_facts = Some(missing.clone());
+        music.default_facts = Some(missing);
         let got = resolve_pending(&s, UfId::Music, UfChoice::WindowsDefault, &probe).unwrap();
         assert_eq!(got.target, Ok(r"C:\Users\U\Music".to_string()));
         let pending = BTreeMap::from([(UfId::Music, got)]);
         assert!(pending_rules(&s, &pending).is_empty());
 
-        s.folders.get_mut(&UfId::Music).unwrap().live_facts = Some(dir(r"C:\Users\U\Music"));
+        let music = s.folders.get_mut(&UfId::Music).unwrap();
+        music.live_facts = Some(dir(r"C:\Users\U\Music"));
+        music.default_facts = Some(dir(r"C:\Users\U\Music"));
         let got = resolve_pending(&s, UfId::Music, UfChoice::WindowsDefault, &probe);
         assert_eq!(got, None);
     }

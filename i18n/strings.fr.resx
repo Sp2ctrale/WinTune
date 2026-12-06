@@ -3048,4 +3048,157 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   <data name="ak.nothing_to_apply" xml:space="preserve">
     <value>Rien à appliquer</value>
   </data>
+  <data name="history.module.user_folders" xml:space="preserve">
+    <value>Dossiers personnels</value>
+  </data>
+  <data name="uf.title.desktop" xml:space="preserve">
+    <value>Bureau</value>
+  </data>
+  <data name="uf.title.documents" xml:space="preserve">
+    <value>Documents</value>
+  </data>
+  <data name="uf.title.downloads" xml:space="preserve">
+    <value>Téléchargements</value>
+  </data>
+  <data name="uf.title.music" xml:space="preserve">
+    <value>Musique</value>
+  </data>
+  <data name="uf.title.pictures" xml:space="preserve">
+    <value>Images</value>
+  </data>
+  <data name="uf.title.videos" xml:space="preserve">
+    <value>Vidéos</value>
+  </data>
+  <data name="uf.desc.desktop" xml:space="preserve">
+    <value>Où Windows range les fichiers de votre bureau</value>
+  </data>
+  <data name="uf.desc.documents" xml:space="preserve">
+    <value>Où Windows enregistre vos documents</value>
+  </data>
+  <data name="uf.desc.downloads" xml:space="preserve">
+    <value>Où Windows enregistre vos téléchargements</value>
+  </data>
+  <data name="uf.desc.music" xml:space="preserve">
+    <value>Où Windows range votre musique</value>
+  </data>
+  <data name="uf.desc.pictures" xml:space="preserve">
+    <value>Où Windows range vos images et captures d'écran</value>
+  </data>
+  <data name="uf.desc.videos" xml:space="preserve">
+    <value>Où Windows range vos vidéos</value>
+  </data>
+  <data name="uf.rule.empty" xml:space="preserve">
+    <value>Choisissez un dossier</value>
+  </data>
+  <data name="uf.rule.not_absolute" xml:space="preserve">
+    <value>Utilisez un chemin complet qui commence par une lettre de lecteur</value>
+  </data>
+  <data name="uf.rule.network_path" xml:space="preserve">
+    <value>Les chemins réseau ne sont pas pris en charge</value>
+  </data>
+  <data name="uf.rule.relative_component" xml:space="preserve">
+    <value>Le chemin ne doit pas contenir de parties . ou ..</value>
+  </data>
+  <data name="uf.rule.trailing_space_or_dot" xml:space="preserve">
+    <value>Un nom de dossier ne doit pas finir par un espace ou un point</value>
+  </data>
+  <data name="uf.rule.too_long" xml:space="preserve">
+    <value>Le chemin est trop long ({0} caractères au plus)</value>
+  </data>
+  <data name="uf.rule.missing" xml:space="preserve">
+    <value>Le dossier n'existe pas</value>
+  </data>
+  <data name="uf.rule.not_a_directory" xml:space="preserve">
+    <value>Ce chemin n'est pas un dossier</value>
+  </data>
+  <data name="uf.rule.not_fixed_drive" xml:space="preserve">
+    <value>Le dossier doit être sur un disque local fixe</value>
+  </data>
+  <data name="uf.rule.drive_root" xml:space="preserve">
+    <value>Un lecteur entier ne peut pas être utilisé</value>
+  </data>
+  <data name="uf.rule.profile_root" xml:space="preserve">
+    <value>Le dossier du profil lui-même ne peut pas être utilisé</value>
+  </data>
+  <data name="uf.rule.system_location" xml:space="preserve">
+    <value>Les dossiers de Windows et des programmes ne peuvent pas être utilisés</value>
+  </data>
+  <data name="uf.rule.inside_onedrive" xml:space="preserve">
+    <value>OneDrive gère les dossiers qu'il contient</value>
+  </data>
+  <data name="uf.rule.unreadable" xml:space="preserve">
+    <value>Windows n'a pas pu vérifier le dossier (erreur {0})</value>
+  </data>
+  <data name="uf.rule.same_as_other" xml:space="preserve">
+    <value>Même dossier que {0}</value>
+  </data>
+  <data name="uf.rule.inside_other" xml:space="preserve">
+    <value>Dans le dossier {0}</value>
+  </data>
+  <data name="uf.rule.contains_other" xml:space="preserve">
+    <value>Contient le dossier {0}</value>
+  </data>
+  <data name="uf.problem.invalid" xml:space="preserve">
+    <value>{0} : {1}</value>
+  </data>
+  <data name="uf.problem.unknown" xml:space="preserve">
+    <value>{0} est un dossier que cette version de WinTune ne connaît pas.</value>
+  </data>
+  <data name="uf.problem.no_original" xml:space="preserve">
+    <value>{0} : aucun emplacement d'origine n'est enregistré.</value>
+  </data>
+  <data name="uf.problem.unreadable" xml:space="preserve">
+    <value>Windows n'a pas pu lire {0} (erreur {1}).</value>
+  </data>
+  <data name="uf.read.folder" xml:space="preserve">
+    <value>le dossier {0}</value>
+  </data>
+  <data name="uf.read.default" xml:space="preserve">
+    <value>l'emplacement par défaut du dossier {0}</value>
+  </data>
+  <data name="uf.read.places" xml:space="preserve">
+    <value>les dossiers système</value>
+  </data>
+  <data name="uf.problem.wrong_account" xml:space="preserve">
+    <value>WinTune s'exécute en tant que {0}, mais c'est {1} qui a ouvert la session. Les dossiers personnels seraient modifiés pour le mauvais compte.</value>
+  </data>
+  <data name="uf.problem.account_unknown" xml:space="preserve">
+    <value>WinTune ne peut pas savoir quel compte a ouvert la session ({0}) : il ne modifie donc pas les dossiers personnels.</value>
+  </data>
+  <data name="uf.problem.policy_blocked" xml:space="preserve">
+    <value>Votre organisation ne permet pas de modifier ces dossiers.</value>
+  </data>
+  <data name="uf.problem.policy_unknown" xml:space="preserve">
+    <value>WinTune n'a pas pu lire la stratégie de votre organisation sur les dossiers (erreur {0}) : les changements sont bloqués.</value>
+  </data>
+  <data name="uf.problem.managed_policy" xml:space="preserve">
+    <value>{0} : votre organisation garde ce dossier dans OneDrive.</value>
+  </data>
+  <data name="uf.problem.managed_onedrive" xml:space="preserve">
+    <value>{0} : OneDrive sauvegarde ce dossier.</value>
+  </data>
+  <data name="uf.problem.managed_network" xml:space="preserve">
+    <value>{0} : ce dossier est sur un emplacement réseau.</value>
+  </data>
+  <data name="uf.problem.not_saved" xml:space="preserve">
+    <value>Rien n'a été appliqué : les emplacements d'origine ou la sauvegarde .reg n'ont pas pu être enregistrés ({0}).</value>
+  </data>
+  <data name="uf.problem.original_missing" xml:space="preserve">
+    <value>{0} : le dossier d'origine n'existe plus : {1}. Choisissez plutôt l'emplacement par défaut de Windows.</value>
+  </data>
+  <data name="uf.failure.set" xml:space="preserve">
+    <value>{0} : Windows a refusé le changement (erreur {1}).</value>
+  </data>
+  <data name="uf.failure.not_created" xml:space="preserve">
+    <value>{0} : Windows n'a pas pu créer le dossier par défaut (erreur {1}).</value>
+  </data>
+  <data name="uf.failure.unverified" xml:space="preserve">
+    <value>{0} : WinTune n'a pas pu relire l'emplacement (erreur {1}).</value>
+  </data>
+  <data name="uf.failure.mismatch" xml:space="preserve">
+    <value>{0} : Windows a gardé {1} au lieu de {2}.</value>
+  </data>
+  <data name="uf.failure.store" xml:space="preserve">
+    <value>Le changement est fait, mais les emplacements d'origine n'ont pas pu être mis à jour : {0}</value>
+  </data>
 </root>

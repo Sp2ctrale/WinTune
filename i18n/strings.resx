@@ -3049,4 +3049,157 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="ak.nothing_to_apply" xml:space="preserve">
     <value>Nothing to apply</value>
   </data>
+  <data name="history.module.user_folders" xml:space="preserve">
+    <value>User folders</value>
+  </data>
+  <data name="uf.title.desktop" xml:space="preserve">
+    <value>Desktop</value>
+  </data>
+  <data name="uf.title.documents" xml:space="preserve">
+    <value>Documents</value>
+  </data>
+  <data name="uf.title.downloads" xml:space="preserve">
+    <value>Downloads</value>
+  </data>
+  <data name="uf.title.music" xml:space="preserve">
+    <value>Music</value>
+  </data>
+  <data name="uf.title.pictures" xml:space="preserve">
+    <value>Pictures</value>
+  </data>
+  <data name="uf.title.videos" xml:space="preserve">
+    <value>Videos</value>
+  </data>
+  <data name="uf.desc.desktop" xml:space="preserve">
+    <value>Where Windows keeps the files on your desktop</value>
+  </data>
+  <data name="uf.desc.documents" xml:space="preserve">
+    <value>Where Windows saves your documents</value>
+  </data>
+  <data name="uf.desc.downloads" xml:space="preserve">
+    <value>Where Windows saves your downloads</value>
+  </data>
+  <data name="uf.desc.music" xml:space="preserve">
+    <value>Where Windows keeps your music</value>
+  </data>
+  <data name="uf.desc.pictures" xml:space="preserve">
+    <value>Where Windows keeps your pictures and screenshots</value>
+  </data>
+  <data name="uf.desc.videos" xml:space="preserve">
+    <value>Where Windows keeps your videos</value>
+  </data>
+  <data name="uf.rule.empty" xml:space="preserve">
+    <value>Choose a folder</value>
+  </data>
+  <data name="uf.rule.not_absolute" xml:space="preserve">
+    <value>Use a full path that starts with a drive letter</value>
+  </data>
+  <data name="uf.rule.network_path" xml:space="preserve">
+    <value>Network paths are not supported</value>
+  </data>
+  <data name="uf.rule.relative_component" xml:space="preserve">
+    <value>The path must not contain . or .. parts</value>
+  </data>
+  <data name="uf.rule.trailing_space_or_dot" xml:space="preserve">
+    <value>A folder name must not end with a space or a dot</value>
+  </data>
+  <data name="uf.rule.too_long" xml:space="preserve">
+    <value>The path is too long ({0} characters at most)</value>
+  </data>
+  <data name="uf.rule.missing" xml:space="preserve">
+    <value>The folder does not exist</value>
+  </data>
+  <data name="uf.rule.not_a_directory" xml:space="preserve">
+    <value>The path is not a folder</value>
+  </data>
+  <data name="uf.rule.not_fixed_drive" xml:space="preserve">
+    <value>The folder must be on a fixed local drive</value>
+  </data>
+  <data name="uf.rule.drive_root" xml:space="preserve">
+    <value>A whole drive cannot be used</value>
+  </data>
+  <data name="uf.rule.profile_root" xml:space="preserve">
+    <value>The profile folder itself cannot be used</value>
+  </data>
+  <data name="uf.rule.system_location" xml:space="preserve">
+    <value>Windows and program folders cannot be used</value>
+  </data>
+  <data name="uf.rule.inside_onedrive" xml:space="preserve">
+    <value>OneDrive manages folders inside it</value>
+  </data>
+  <data name="uf.rule.unreadable" xml:space="preserve">
+    <value>Windows could not check the folder (error {0})</value>
+  </data>
+  <data name="uf.rule.same_as_other" xml:space="preserve">
+    <value>Same folder as {0}</value>
+  </data>
+  <data name="uf.rule.inside_other" xml:space="preserve">
+    <value>Inside the {0} folder</value>
+  </data>
+  <data name="uf.rule.contains_other" xml:space="preserve">
+    <value>Contains the {0} folder</value>
+  </data>
+  <data name="uf.problem.invalid" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="uf.problem.unknown" xml:space="preserve">
+    <value>{0} is a folder this version of WinTune does not know.</value>
+  </data>
+  <data name="uf.problem.no_original" xml:space="preserve">
+    <value>{0}: no original location is saved.</value>
+  </data>
+  <data name="uf.problem.unreadable" xml:space="preserve">
+    <value>Windows could not read {0} (error {1}).</value>
+  </data>
+  <data name="uf.read.folder" xml:space="preserve">
+    <value>the {0} folder</value>
+  </data>
+  <data name="uf.read.default" xml:space="preserve">
+    <value>the default of the {0} folder</value>
+  </data>
+  <data name="uf.read.places" xml:space="preserve">
+    <value>the system folders</value>
+  </data>
+  <data name="uf.problem.wrong_account" xml:space="preserve">
+    <value>WinTune runs as {0}, but {1} is signed in. User folders would be changed for the wrong account.</value>
+  </data>
+  <data name="uf.problem.account_unknown" xml:space="preserve">
+    <value>WinTune cannot tell which account is signed in ({0}), so it does not change user folders.</value>
+  </data>
+  <data name="uf.problem.policy_blocked" xml:space="preserve">
+    <value>Your organization doesn't allow changing these folders.</value>
+  </data>
+  <data name="uf.problem.policy_unknown" xml:space="preserve">
+    <value>WinTune couldn't read your organization's folder policy (error {0}), so changes are blocked.</value>
+  </data>
+  <data name="uf.problem.managed_policy" xml:space="preserve">
+    <value>{0}: your organization keeps this folder in OneDrive.</value>
+  </data>
+  <data name="uf.problem.managed_onedrive" xml:space="preserve">
+    <value>{0}: OneDrive backs up this folder.</value>
+  </data>
+  <data name="uf.problem.managed_network" xml:space="preserve">
+    <value>{0}: this folder is on a network location.</value>
+  </data>
+  <data name="uf.problem.not_saved" xml:space="preserve">
+    <value>Nothing applied: the originals or the .reg backup could not be saved ({0}).</value>
+  </data>
+  <data name="uf.problem.original_missing" xml:space="preserve">
+    <value>{0}: The original folder no longer exists: {1}. Choose Windows default instead.</value>
+  </data>
+  <data name="uf.failure.set" xml:space="preserve">
+    <value>{0}: Windows refused the change (error {1}).</value>
+  </data>
+  <data name="uf.failure.not_created" xml:space="preserve">
+    <value>{0}: Windows could not create the default folder (error {1}).</value>
+  </data>
+  <data name="uf.failure.unverified" xml:space="preserve">
+    <value>{0}: WinTune could not read the location back (error {1}).</value>
+  </data>
+  <data name="uf.failure.mismatch" xml:space="preserve">
+    <value>{0}: Windows kept {1} instead of {2}.</value>
+  </data>
+  <data name="uf.failure.store" xml:space="preserve">
+    <value>The change was made, but the saved originals could not be updated: {0}</value>
+  </data>
 </root>

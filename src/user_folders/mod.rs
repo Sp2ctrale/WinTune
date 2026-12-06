@@ -15,6 +15,7 @@ mod issues;
 mod paths;
 mod policy;
 mod restore;
+mod steps;
 mod store;
 mod validate;
 
@@ -26,6 +27,7 @@ pub use issues::*;
 pub use paths::*;
 pub use policy::*;
 pub use restore::*;
+pub use steps::*;
 pub use store::*;
 pub use validate::*;
 #[cfg(test)]

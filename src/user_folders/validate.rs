@@ -392,6 +392,59 @@ mod tests {
     }
 
     #[test]
+    fn every_rule_also_runs_on_the_final_form() {
+        // The accepted form `D:\Link` alone passes each of these.
+        let link = |fp: &str| PathFacts {
+            final_path: Some(fp.to_string()),
+            ..dir(r"D:\Link")
+        };
+        let (l, none) = (live(), BTreeMap::new());
+        assert_eq!(
+            check(
+                UfId::Downloads,
+                r"D:\Link",
+                &link(r"\\?\C:\Users\U\Music"),
+                false,
+                &l,
+                &none
+            ),
+            Some(UfRule::SameAsOther { other: UfId::Music })
+        );
+        assert_eq!(
+            check(
+                UfId::Downloads,
+                r"D:\Link",
+                &link(r"\\?\C:\Users\U\Music\x"),
+                false,
+                &l,
+                &none
+            ),
+            Some(UfRule::InsideOther { other: UfId::Music })
+        );
+        // Empty maps so the overlap rule does not fire first.
+        assert_eq!(
+            check(
+                UfId::Downloads,
+                r"D:\Link",
+                &link(r"\\?\C:\Users"),
+                false,
+                &none,
+                &none
+            ),
+            Some(UfRule::ProfileRoot)
+        );
+        assert_eq!(
+            simple(r"D:\Link", &link(r"\\?\C:\Users\U\OneDrive\X")),
+            Some(UfRule::InsideOneDrive)
+        );
+        let vol = PathFacts {
+            volume_root: Some(r"C:\Mnt\Vol\".into()),
+            ..link(r"\\?\C:\Mnt\Vol")
+        };
+        assert_eq!(simple(r"D:\Link", &vol), Some(UfRule::DriveRoot));
+    }
+
+    #[test]
     fn locks() {
         let (pl, off) = (places(), PolicyState::default());
         let block = PolicyState {

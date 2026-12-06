@@ -550,13 +550,78 @@ mod tests {
     }
 
     #[test]
+    fn a_removable_original_is_checked_and_restored() {
+        let mut h = H::new();
+        h.fake.put(Documents, r"D:\Docs");
+        h.fake.add_dir(r"D:\Docs");
+        h.fake
+            .put_facts(r"F:\Docs", dir_facts(r"F:\Docs", 2, Some(r"\\?\F:\Docs")));
+        h.snap("documents", r"F:\Docs");
+
+        let r = h.restore(&["documents"]);
+
+        assert_eq!(r.issues, []);
+        assert_eq!(h.sets(), [(Documents, r"F:\Docs".to_string())]);
+        let calls = h.fake.calls();
+        assert_eq!(
+            calls[calls.len() - 2..],
+            [
+                UfCall::Set(Documents, r"F:\Docs".into()),
+                UfCall::Get(Documents)
+            ]
+        );
+        assert_eq!(r.done, [Documents]);
+        assert_eq!(h.original("documents"), None);
+        assert_eq!(h.on_disk(), UfBackupStore::default());
+
+        // Missing on the removable drive: refused like a fixed one.
+        let mut h = H::new();
+        h.fake.put(Documents, r"D:\Docs");
+        h.fake.put_facts(
+            r"F:\Docs",
+            PathFacts {
+                kind: PathKind::Missing,
+                final_path: None,
+                ..dir_facts(r"F:\Docs", 2, None)
+            },
+        );
+        h.snap("documents", r"F:\Docs");
+        let r = h.restore(&["documents"]);
+        assert_eq!(
+            r.issues,
+            [problem(UfProblem::OriginalMissing {
+                id: Documents,
+                path: r"F:\Docs".into()
+            })]
+        );
+        assert!(h.sets().is_empty());
+        assert_eq!(h.original("documents"), Some(r"F:\Docs"));
+    }
+
+    #[test]
+    fn an_original_on_a_network_drive_is_not_probed_and_refused() {
+        let mut h = H::new();
+        h.fake.put(Documents, r"D:\Docs");
+        h.fake.add_dir(r"D:\Docs");
+        h.fake
+            .put_facts(r"Z:\Docs", dir_facts(r"Z:\Docs", 4, Some(r"\\?\Z:\Docs")));
+        h.snap("documents", r"Z:\Docs");
+
+        let r = h.restore(&["documents"]);
+
+        assert_eq!(r.issues, [invalid(Documents, UfRule::NotFixedDrive)]);
+        assert!(h.sets().is_empty());
+        assert_eq!(h.original("documents"), Some(r"Z:\Docs"));
+    }
+
+    #[test]
     fn a_stored_unc_or_relative_original_is_refused_without_a_probe() {
         let mut h = H::new();
         h.fake.put_facts(
             r"F:\Data",
             PathFacts {
                 kind: PathKind::NotProbed,
-                ..dir_facts(r"F:\Data", 2, None)
+                ..dir_facts(r"F:\Data", 4, None)
             },
         );
         h.snap("music", r"\\srv\m");

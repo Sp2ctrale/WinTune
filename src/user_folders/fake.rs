@@ -1,7 +1,10 @@
 //! An in-memory `FoldersApi` for the engine and UI tests: seeded like a
 //! fresh profile, with a switch for every failure the engine must report.
 
-use super::{drive_root_of, path_key, FoldersApi, PathFacts, PathKind, Places, PolicyState, UfId};
+use super::{
+    drive_root_of, path_key, probes_drive, FoldersApi, PathFacts, PathKind, Places, PolicyState,
+    UfId,
+};
 use crate::sysparams::ApiError;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
@@ -229,10 +232,13 @@ impl FoldersApi for FakeFolders {
         s.policy
     }
 
+    /// The seeded facts, cut down to the drive type off a drive the real
+    /// probe does not look past (`probes_drive`).
     fn probe(&self, path: &str) -> PathFacts {
         let mut s = self.lock();
         s.calls.push(UfCall::Probe(path.to_string()));
-        s.facts
+        let facts = s
+            .facts
             .get(&path_key(path))
             .cloned()
             .unwrap_or_else(|| PathFacts {
@@ -240,7 +246,17 @@ impl FoldersApi for FakeFolders {
                 drive: 3,
                 volume_root: Some(drive_root_of(path)),
                 final_path: None,
-            })
+            });
+        if probes_drive(facts.drive) {
+            facts
+        } else {
+            PathFacts {
+                kind: PathKind::NotProbed,
+                drive: facts.drive,
+                volume_root: None,
+                final_path: None,
+            }
+        }
     }
 }
 
@@ -344,6 +360,31 @@ mod tests {
 
         fake.set(UfId::Documents, r"E:\Docs").unwrap();
         assert_eq!(fake.sets(), [(UfId::Documents, r"E:\Docs".to_string())]);
+    }
+
+    #[test]
+    fn the_probe_splits_drives_as_the_real_one() {
+        let fake = FakeFolders::new();
+        let on = |path: &str, drive: u32| PathFacts {
+            drive,
+            ..dir_facts(path)
+        };
+        let usb = on(r"F:\Docs", 2);
+        fake.put_facts(r"F:\Docs", usb.clone());
+        assert_eq!(fake.probe(r"F:\Docs"), usb, "a removable path is probed");
+        for drive in [0, 1, 4, 5, 6] {
+            fake.put_facts(r"Z:\Docs", on(r"Z:\Docs", drive));
+            assert_eq!(
+                fake.probe(r"Z:\Docs"),
+                PathFacts {
+                    kind: PathKind::NotProbed,
+                    drive,
+                    volume_root: None,
+                    final_path: None,
+                },
+                "{drive}"
+            );
+        }
     }
 
     #[test]

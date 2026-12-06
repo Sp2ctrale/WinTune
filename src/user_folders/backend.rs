@@ -5,7 +5,7 @@
 
 use super::{
     drive_root_of, onedrive_folders, read_policy, PathFacts, PathKind, Places, PolicyState, UfId,
-    CREATE_FLAGS, DEFAULT_FLAGS, DRIVE_FIXED, GET_FLAGS,
+    CREATE_FLAGS, DEFAULT_FLAGS, DRIVE_FIXED, DRIVE_REMOVABLE, GET_FLAGS,
 };
 use crate::backups::RegTarget;
 use crate::sysparams::{last_error, ApiError};
@@ -158,13 +158,21 @@ fn volume_path(path: &str) -> Result<String, ApiError> {
     decode(&buf)
 }
 
+/// Whether `probe` looks past the drive type (ruling R5, amended): fixed
+/// and removable drives are local, so a stored original on a USB disk can
+/// be checked and restored; every other type (network, CD, RAM disk,
+/// unknown, no root) is `NotProbed`.
+pub fn probes_drive(drive: u32) -> bool {
+    matches!(drive, DRIVE_FIXED | DRIVE_REMOVABLE)
+}
+
 fn io_code(err: &std::io::Error) -> u32 {
     err.raw_os_error().unwrap_or(0) as u32
 }
 
 /// The facts of an accepted path (spec 5.4, ruling R5). The drive type of
-/// `X:\` first: off a fixed drive nothing else is touched. Never creates,
-/// writes or lists anything.
+/// `X:\` first: off a fixed or removable drive (`probes_drive`) nothing
+/// else is touched. Never creates, writes or lists anything.
 pub fn probe_path(path: &str) -> PathFacts {
     let drive = drive_type(&drive_root_of(path));
     let mut facts = PathFacts {
@@ -173,7 +181,7 @@ pub fn probe_path(path: &str) -> PathFacts {
         volume_root: None,
         final_path: None,
     };
-    if drive != DRIVE_FIXED {
+    if !probes_drive(drive) {
         return facts;
     }
     facts.kind = match std::fs::metadata(path) {
@@ -273,6 +281,18 @@ mod tests {
     use crate::user_folders::{is_inside, normalize_path};
     use windows_sys::Win32::Foundation::E_OUTOFMEMORY;
     use windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED;
+
+    #[test]
+    fn only_fixed_and_removable_drives_are_probed() {
+        assert!(probes_drive(3), "fixed");
+        assert!(
+            probes_drive(2),
+            "removable: local, so its originals restore"
+        );
+        for drive in [0, 1, 4, 5, 6] {
+            assert!(!probes_drive(drive), "{drive}");
+        }
+    }
 
     #[test]
     fn com_outcomes() {

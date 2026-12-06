@@ -8,7 +8,8 @@ pub enum PathKind {
     Dir,
     NotDir,
     Missing,
-    /// The drive is not fixed, so the path was not probed.
+    /// The drive is neither fixed nor removable, so the path was not
+    /// probed.
     NotProbed,
     Unreadable(u32),
 }

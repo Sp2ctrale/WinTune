@@ -147,6 +147,8 @@ pub const CREATE_FLAGS: u32 = KF_FLAG_CREATE as u32;
 /// `GetDriveTypeW` result for a fixed disk (Learn `GetDriveTypeW`; spec 5.3
 /// rule 3). `Win32_System_WindowsProgramming` stays off.
 pub const DRIVE_FIXED: u32 = 3;
+/// `GetDriveTypeW` result for a removable disk (USB stick, SD card).
+pub const DRIVE_REMOVABLE: u32 = 2;
 /// `GetDriveTypeW` result for a network drive (Learn `GetDriveTypeW`).
 pub const DRIVE_REMOTE: u32 = 4;
 
@@ -273,6 +275,7 @@ mod tests {
         assert_eq!(DEFAULT_FLAGS, 0x4600);
         assert_eq!(CREATE_FLAGS, 0x8000);
         assert_eq!(DRIVE_FIXED, 3);
+        assert_eq!(DRIVE_REMOVABLE, 2);
         assert_eq!(DRIVE_REMOTE, 4);
     }
 }

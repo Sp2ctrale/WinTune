@@ -116,19 +116,16 @@ pub fn restore_user_folders(
         }
     }
 
-    // Pass 2: the survivors end up at their originals, every other folder
-    // stays where it is. An id refused here still counts for the others.
+    // Pass 2: each original is checked against every folder's live path
+    // (a refused or failed id stays where it is, and a SET lands while the
+    // others are still there, as in Apply) and against the other survivors'
+    // originals. An id refused here still counts for the others.
     let pending: BTreeMap<UfId, String> = survivors
         .iter()
         .map(|(&id, c)| (id, c.accepted.clone()))
         .collect();
-    let staying: BTreeMap<UfId, String> = live
-        .iter()
-        .filter(|(id, _)| !survivors.contains_key(id))
-        .map(|(&id, path)| (id, path.clone()))
-        .collect();
     let ctx = UfContext {
-        live: &staying,
+        live: &live,
         pending: &pending,
         places: &places,
     };
@@ -449,6 +446,67 @@ mod tests {
             })]
         );
         assert_eq!(h.sets(), [(Downloads, r"D:\A".to_string())]);
+    }
+
+    #[test]
+    fn an_id_refused_in_pass_2_still_counts_where_it_is() {
+        let mut h = H::new();
+        h.fake.put(Music, r"C:\Data\Music");
+        h.fake.add_dir(r"C:\Data\Music");
+        h.fake.add_dir(r"C:\Data");
+        h.fake.add_dir(r"C:\Users\Demo\Documents\M");
+        h.snap("music", r"C:\Users\Demo\Documents\M");
+        h.snap("downloads", r"C:\Data");
+
+        let r = h.restore(&["downloads", "music"]);
+
+        assert_eq!(
+            r.issues,
+            [
+                invalid(Downloads, UfRule::ContainsOther { other: Music }),
+                invalid(Music, UfRule::InsideOther { other: Documents }),
+            ]
+        );
+        assert!(h.sets().is_empty());
+    }
+
+    #[test]
+    fn an_original_equal_to_another_restored_live_path_is_refused() {
+        // A swap goes through a duplicate state, as Apply refuses it.
+        let mut h = H::new();
+        h.fake.put(Documents, r"D:\Docs");
+        h.fake.put(Downloads, r"D:\Dl");
+        h.fake.add_dir(r"D:\Docs");
+        h.fake.add_dir(r"D:\Dl");
+        h.snap("downloads", r"D:\Docs");
+        h.snap("documents", r"D:\Dl");
+
+        let r = h.restore(&["downloads", "documents"]);
+
+        assert_eq!(
+            r.issues,
+            [
+                invalid(Documents, UfRule::SameAsOther { other: Downloads }),
+                invalid(Downloads, UfRule::SameAsOther { other: Documents }),
+            ]
+        );
+        assert!(h.sets().is_empty());
+
+        // One id restored away does not free its place for the other.
+        let mut h = H::new();
+        h.fake.put(Documents, r"D:\Docs");
+        h.fake.add_dir(r"D:\Docs");
+        h.fake.add_dir(r"D:\Elsewhere");
+        h.snap("downloads", r"D:\Docs");
+        h.snap("documents", r"D:\Elsewhere");
+
+        let r = h.restore(&["downloads", "documents"]);
+
+        assert_eq!(
+            r.issues,
+            [invalid(Downloads, UfRule::SameAsOther { other: Documents })]
+        );
+        assert_eq!(h.sets(), [(Documents, r"D:\Elsewhere".to_string())]);
     }
 
     #[test]

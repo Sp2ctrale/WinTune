@@ -166,6 +166,7 @@ pub fn restore_user_folders(
         }
     }
     forget_and_save(store, &saved, &after, opts, &mut out);
+    (opts.progress)(total, total, "Restore finished");
     out
 }
 
@@ -179,6 +180,7 @@ mod tests {
         english_issue, load_uf_store, save_uf_store, FoldersApi, Places, PolicyState, UfFailure,
         UfIssue,
     };
+    use std::cell::RefCell;
     use UfId::*;
 
     const DL: &str = r"C:\Users\Demo\Downloads";
@@ -208,6 +210,7 @@ mod tests {
         f: Fixture,
         fake: FakeFolders,
         store: UfBackupStore,
+        progress: RefCell<Vec<(usize, usize, String)>>,
     }
 
     impl H {
@@ -216,6 +219,7 @@ mod tests {
                 f: fixture(),
                 fake: FakeFolders::new(),
                 store: UfBackupStore::default(),
+                progress: RefCell::new(Vec::new()),
             }
         }
 
@@ -229,14 +233,16 @@ mod tests {
         fn restore_with(&mut self, ids: &[&str], account: AccountCheck) -> UfReport {
             let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
             let account = move || account.clone();
-            let no_progress = |_: usize, _: usize, _: &str| {};
+            let progress = |i: usize, n: usize, title: &str| {
+                self.progress.borrow_mut().push((i, n, title.to_string()))
+            };
             let opts = UfOptions {
                 user: USER.into(),
                 store_path: store_path(&self.f),
                 reg_backup_dir: self.f.reg_dir(),
                 reg_source: &self.f.source,
                 account: &account,
-                progress: &no_progress,
+                progress: &progress,
             };
             let r = restore_user_folders(&self.fake, &mut self.store, &ids, &opts);
             assert_eq!(r.report.errors.len(), r.issues.len(), "{:?}", r.issues);
@@ -298,6 +304,13 @@ mod tests {
         assert_eq!(h.original("downloads"), None);
         assert_eq!(h.original("music"), Some(r"E:\Gone"));
         assert_eq!(h.on_disk(), h.store);
+        assert_eq!(
+            *h.progress.borrow(),
+            [
+                (0, 1, "Downloads".to_string()),
+                (1, 1, "Restore finished".to_string())
+            ]
+        );
     }
 
     #[test]

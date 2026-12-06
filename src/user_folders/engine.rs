@@ -486,6 +486,7 @@ pub fn apply_user_folders(
 
     // 8. Forget what is back at its original; save if that changed.
     forget_and_save(store, &saved, &after, opts, &mut out);
+    (opts.progress)(total, total, "Apply finished");
     out
 }
 
@@ -746,7 +747,13 @@ mod tests {
             [r"Downloads: C:\Users\Demo\Downloads → D:\Downloads"]
         );
         assert_eq!(creates(&h.fake.calls()), 0);
-        assert_eq!(*h.progress.borrow(), [(0, 1, "Downloads".to_string())]);
+        assert_eq!(
+            *h.progress.borrow(),
+            [
+                (0, 1, "Downloads".to_string()),
+                (1, 1, "Apply finished".to_string())
+            ]
+        );
     }
 
     #[test]
@@ -958,6 +965,7 @@ mod tests {
                 (0, 3, "Desktop".to_string()),
                 (1, 3, "Music".to_string()),
                 (2, 3, "Videos".to_string()),
+                (3, 3, "Apply finished".to_string()),
             ]
         );
     }

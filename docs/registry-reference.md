@@ -1766,9 +1766,9 @@ Windows uses. Files already in the old folder stay where they are, and WinTune
 says so wherever a change is shown. The one folder Windows may create is the
 folder's own Windows default inside the profile.
 
-This PR ships the engine (`src/user_folders/`) and this section. The page, History
-and Home entries and the translations come in the next PR, so nothing in the
-app calls the engine yet.
+The engine (`src/user_folders/`) is complete and tested. The page, its History and
+Home entries and its translations are not built yet, so nothing in the app calls
+the engine until they are.
 
 Pages on Microsoft Learn are named in the Evidence table by their full URL.
 DOCUMENTED means a Learn page says it, OBSERVED means it was seen in the
@@ -1782,7 +1782,7 @@ Evidence table, which is the only place that decides.
 | --- | --- |
 | `SHGetKnownFolderPath` with `KF_FLAG_DONT_VERIFY` (0x00004000) and a NULL token | The current path of each of the six folders, at each scan, before each Apply and Restore (all six, because the overlap rules need the untouched ones), and right after each SET (the readback). A missing folder comes back as a path instead of as an error |
 | `SHGetKnownFolderPath` with `KF_FLAG_DEFAULT_PATH` (0x00000400), `KF_FLAG_NOT_PARENT_RELATIVE` (0x00000200) and `KF_FLAG_DONT_VERIFY` | The Windows default of each folder. It is never built from the user name: it is whatever Windows expands for the loaded profile |
-| `SHGetKnownFolderPath` with `KF_FLAG_DONT_VERIFY`, for eight other folders | The places the rules compare with: the profile, Windows, Program Files, Program Files (x86), ProgramData, Roaming AppData, Local AppData and OneDrive (the table below). A failed read of the profile or of a protected folder fails the whole read; a failed read of OneDrive means none |
+| `SHGetKnownFolderPath` with `KF_FLAG_DONT_VERIFY`, for eight other folders | The places the rules compare with: the profile, Windows, Program Files, Program Files (x86), ProgramData, Roaming AppData, Local AppData and OneDrive (the table below). A failed read of the profile or of a protected folder fails the whole read; a failed read of OneDrive drops only that folder, and the environment variables below are still used |
 | The environment variables `OneDrive`, `OneDriveConsumer` and `OneDriveCommercial` | More OneDrive folders, when they are not empty (O3) |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`, value `DisablePersonalDirChange` | The "Prohibit User from manually redirecting Profile Folders" policy, `KEY_READ` only |
 | `HKLM\SOFTWARE\Policies\Microsoft\OneDrive`, value `KFMBlockOptOut` | The OneDrive "Prevent users from redirecting their Windows known folders to their PC" policy, `KEY_READ` only |
@@ -1816,17 +1816,20 @@ the UAC prompt, the process runs as that administrator and a NULL token would
 redirect that administrator's folders. Passing the session user's token instead
 is not possible (`WTSQueryUserToken` needs the SYSTEM account). `KF_FLAG_DONT_UNEXPAND`
 is never passed: the SET page and the flag page disagree on what it does (see
-Conflict 4), so the registry form of the stored path is Windows' choice.
+Conflict 4), so the registry form of the stored path is Windows' choice. A path
+that contains a NUL character is refused with `ERROR_INVALID_NAME` (123) before
+the call, since Windows would read it only up to the NUL.
 
 The path that is written is the accepted form (ruling R1): a drive letter in
 upper case, a backslash, then the components, `/` read as `\`, repeated
 backslashes collapsed and a trailing backslash dropped (except after the drive).
-The pending choice, the confirmation, the snapshot and the readback comparison
-use the same string. The final form (after `canonicalize`) is used only to check
-the rules, never written, shown or stored, so a folder picked through a junction
-or an 8.3 name is written as the user picked it. An accepted path is at most 259
-UTF-16 units (`MAX_PATH` is 260 with the NUL); a character outside the BMP
-counts as 2.
+The pending choice, the confirmation and the readback comparison use the same
+string. The snapshot is different: it holds the live path exactly as `get`
+returned it (raw), not its accepted form. The final form (after `canonicalize`)
+is used only to check the rules, never written, shown or stored, so a folder
+picked through a junction or an 8.3 name is written as the user picked it. An
+accepted path is at most 259 UTF-16 units (`MAX_PATH` is 260 with the NUL); a
+character outside the BMP counts as 2.
 
 An Apply runs in this order, and any refusal before step 7 writes nothing:
 
@@ -1839,8 +1842,10 @@ An Apply runs in this order, and any refusal before step 7 writes nothing:
 3. For each touched folder, the Windows default (ruling R4): a failure refuses
    only a "Windows default" choice; for a picked folder it only means the choice
    is not treated as the default. A choice equal to the folder's live path is not
-   a change. A picked folder equal to the fresh default is treated as the Windows
-   default.
+   a change, with one exception: a "Windows default" choice equal to the live
+   path whose folder is missing (its probe says `Missing`) is kept, so the
+   default can be written again and created (spec 5.10). A picked folder equal
+   to the fresh default is treated as the Windows default.
 4. The probes (ruling R2): each touched folder's live path, unless it starts with
    `\\`, and each target.
 5. The locks (below), then the rules (below), for every change. Any problem
@@ -1888,7 +1893,7 @@ net holds.
 Move (KFM) can take over, and the ones `KFMBlockOptOut` names. The on-disk
 folder names are the English ones whatever the Windows language; Explorer shows a
 localized name from the folder's `desktop.ini` (OBSERVED). A catalog test pins
-each GUID against its windows-sys constant and against the text above.
+each GUID against its windows-sys constant, and a drift test against this section.
 
 Also read, never written (DOCUMENTED, E4):
 
@@ -1919,12 +1924,15 @@ a catalog test pins each:
 
 A target is checked after the form rules of the accepted path, on facts read from
 the file system, in the order of this table (the first break is the one reported;
-every break refuses). The two refusals that come from the final form (`NotAbsolute`
-and `NetworkPath` after `canonicalize`) are checked after the existence rules. Rules marked "both forms" are checked on the accepted form and on the
-final form, and a hit in either refuses. A path that is not on a fixed drive is
-never touched by the file system: the drive type of `X:\` is read first, and when
-it is not `DRIVE_FIXED` (3) the probe stops there (ruling R5), so a mapped network
-drive cannot stall WinTune.
+every break refuses). The two refusals that come from the final form
+(`NotAbsolute` and `NetworkPath` after `canonicalize`) are checked after the
+existence rules. Rules marked "both forms" are checked on the accepted form and
+on the final form, and a hit in either refuses. The drive type of `X:\` is read
+first, and the probe goes further only on a fixed (`DRIVE_FIXED`, 3) or removable
+(`DRIVE_REMOVABLE`, 2) drive, which are local (ruling R5, amended). On any other
+drive the probe stops there, so a mapped network drive cannot stall WinTune. A
+removable drive is probed so that an original saved there can be restored; as a
+new target it is still refused (`NotFixedDrive`).
 
 | Rule | Refused when | English text |
 | --- | --- | --- |
@@ -1939,7 +1947,7 @@ drive cannot stall WinTune.
 | `Missing` | The folder does not exist. Waived only for the Windows default (ruling R3) | The folder does not exist |
 | `NotADirectory` | The path exists and is a file. Never waived, the default included (ruling R3) | The path is not a folder |
 | `DriveRoot` | The target, in both forms, equals the root of its volume (`D:\`, or the root of a volume mounted in a folder) | A whole drive cannot be used |
-| `SameAsOther`, `InsideOther`, `ContainsOther` | Both forms: equal to, inside, or containing the live path or the pending path of any other of the six folders | Same folder as X, Inside the X folder, Contains the X folder |
+| `SameAsOther`, `InsideOther`, `ContainsOther` | Both forms: equal to, inside, or containing the live path or the pending path of any other of the six folders, or the final form of either when it was probed (so two junctions to one directory meet) | Same folder as X, Inside the X folder, Contains the X folder |
 | `ProfileRoot` | Both forms: equal to the profile folder or containing it. A subfolder of the profile is allowed: that is where the defaults live | The profile folder itself cannot be used |
 | `SystemLocation` | Both forms: equal to, inside or containing the Windows folder, Program Files, Program Files (x86), ProgramData, Roaming AppData or Local AppData | Windows and program folders cannot be used |
 | `InsideOneDrive` | Both forms: equal to or inside a OneDrive folder, because Learn says to use KFM for that (E6) | OneDrive manages folders inside it |
@@ -2028,18 +2036,25 @@ putting it back is not a new choice. It is checked for:
 
 - **Its form.** The stored string goes through the same normalization first. A UNC
   path is refused as `NetworkPath` and a relative path as `NotAbsolute`, and
-  neither is ever probed. A hand-edited original is therefore refused.
-- **Its drive.** An original on a drive that is not `DRIVE_FIXED` is refused as
-  `NotFixedDrive`, because the probe stops at the drive type (ruling R5) and so its
-  existence cannot be checked. Writing a path whose existence is unknown is the
-  riskier side. (A user whose original was on a USB disk that Windows reports as
-  removable restores it with "Change…" instead.)
+  neither is ever probed. So a hand-edited original is refused only when it is
+  malformed (UNC, relative, a device path) or on a drive that is neither fixed
+  nor removable (below); one that names an existing local folder is restored as
+  written. The backup store is trusted like every other WinTune store under
+  `%ProgramData%\Wintune`.
+- **Its drive.** An original on a fixed or a removable drive (a USB disk, an SD
+  card) is probed and checked like any other. An original on any other drive
+  (network, CD-ROM, RAM disk, unknown, no root) is refused as `NotFixedDrive`,
+  because the probe stops at the drive type (ruling R5) and so its existence
+  cannot be checked; writing a path whose existence is unknown is the riskier
+  side. To put such a folder back, use Explorer: the folder's Properties, the
+  Location tab.
 - **Its existence.** A stored path that no longer exists, or is now a file, is
   `OriginalMissing`: "The original folder no longer exists: PATH. Choose Windows
   default instead." WinTune never recreates it. A probe that fails for another
   reason is refused as `Unreadable`.
 - **Overlap.** The same overlap rule as Apply, on both forms, against **every one of
-  the six folders' current locations** and **the other restored targets**. So
+  the six folders' current locations** and **the other restored targets**, and
+  against the final forms of those that were probed. So
   swapping two folders back, when each one's original is the other's current path,
   is refused, for the reason of the Apply swap above: it takes two restores through
   an intermediate location. An original refused by this rule still counts for the
@@ -2048,12 +2063,11 @@ putting it back is not a new choice. It is checked for:
 The network, drive-root, profile, system-location and OneDrive-target rules are
 not applied to a restore. An original that broke one of them is restored as it was.
 
-Two of these calls go beyond the design (`docs/superpowers/specs/2026-12-06-user-folders-design.md`,
-5.8 step 4) and are accepted controller calls, so this page does not repeat the
-design verbatim: the stored
-path goes through the form normalization as a guard (a UNC or relative string is
-refused and never probed), and an original on a non-fixed drive is refused
-(`NotFixedDrive`) instead of being written unchecked.
+Two behaviours go beyond the design (5.8 step 4 of
+`docs/superpowers/specs/2026-12-06-user-folders-design.md`). First, the stored path
+goes through the form normalization as a guard, so a UNC or relative string is
+refused and never probed. Second, an original on a drive that is neither fixed nor
+removable is refused (`NotFixedDrive`) instead of being written unchecked.
 
 **A nested original (ruling R11).** An original that was nested in another folder
 (Music at `D:\Docs\Music` with Documents at `D:\Docs`) is still refused by the
@@ -2167,10 +2181,11 @@ the `.reg` and the policy reads by tests in a registry sandbox. One real
 read-only test calls every `get`, `get_default`, `places()` and `policy()` and
 probes temp folders. No test calls a real SET or the create GET, and nothing was
 changed through WinTune and then looked at in Explorer. The owner runs this on a
-real PC before merging, and records each result next to its item. Items 1 to 15
-are the design's list; item 16 was added with the engine, because the CI runner has
-no OneDrive. Items 1 to 3 and 5 to 15 need the page, which comes in the next PR, so
-they are run before that one merges; items 4 and 16 can be run now.
+real PC and records each result next to its item. Items 1 to 15 are the design's
+list; item 16 was added with the engine, because the CI runner has no OneDrive.
+Items 4 and 16 need only the engine and can be run as soon as it is merged.
+Items 1 to 3 and 5 to 15 need the User folders page, which is not built yet: they
+are run before the page is merged.
 
 - [ ] 1. Change Downloads to `D:\Test`, Apply: the readback matches (no Mismatch);
   Explorer's Downloads (navigation pane and Quick access) opens `D:\Test`.

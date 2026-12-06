@@ -1751,6 +1751,495 @@ result next to its item. Note the starting values first (or use History's
 Record anything that differs, with the step and the Windows version, before
 merging.
 
+## User folders
+
+The User folders module shows where Windows keeps six folders of the signed-in
+user: Desktop, Documents, Downloads, Music, Pictures and Videos. It changes
+where one of them points, puts it back at the original, or resets it to the
+Windows default. The module writes nothing to the registry. Every change goes
+through `SHSetKnownFolderPath`; the two `User Shell Folders` and `Shell Folders`
+keys are read only, for a `.reg` safety net, and two policy values are read so
+that WinTune stays out of the way of an organization.
+
+**WinTune never moves, copies or deletes a file.** It changes only the path
+Windows uses. Files already in the old folder stay where they are, and WinTune
+says so wherever a change is shown. The one folder Windows may create is the
+folder's own Windows default inside the profile.
+
+The engine (`src/user_folders/`) is complete and tested. The page, its History and
+Home entries and its translations are not built yet, so nothing in the app calls
+the engine until they are.
+
+Pages on Microsoft Learn are named in the Evidence table by their full URL.
+DOCUMENTED means a Learn page says it, OBSERVED means it was seen in the
+windows-sys 0.59 sources or on a development PC, and FOLKLORE means it is
+commonly reported but not on Learn. Every value below carries its tag in the
+Evidence table, which is the only place that decides.
+
+### What WinTune reads
+
+| Source | Use |
+| --- | --- |
+| `SHGetKnownFolderPath` with `KF_FLAG_DONT_VERIFY` (0x00004000) and a NULL token | The current path of each of the six folders, at each scan, before each Apply and Restore (all six, because the overlap rules need the untouched ones), and right after each SET (the readback). A missing folder comes back as a path instead of as an error |
+| `SHGetKnownFolderPath` with `KF_FLAG_DEFAULT_PATH` (0x00000400), `KF_FLAG_NOT_PARENT_RELATIVE` (0x00000200) and `KF_FLAG_DONT_VERIFY` | The Windows default of each folder. It is never built from the user name: it is whatever Windows expands for the loaded profile |
+| `SHGetKnownFolderPath` with `KF_FLAG_DONT_VERIFY`, for eight other folders | The places the rules compare with: the profile, Windows, Program Files, Program Files (x86), ProgramData, Roaming AppData, Local AppData and OneDrive (the table below). A failed read of the profile or of a protected folder fails the whole read; a failed read of OneDrive drops only that folder, and the environment variables below are still used |
+| The environment variables `OneDrive`, `OneDriveConsumer` and `OneDriveCommercial` | More OneDrive folders, when they are not empty (O3) |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`, value `DisablePersonalDirChange` | The "Prohibit User from manually redirecting Profile Folders" policy, `KEY_READ` only |
+| `HKLM\SOFTWARE\Policies\Microsoft\OneDrive`, value `KFMBlockOptOut` | The OneDrive "Prevent users from redirecting their Windows known folders to their PC" policy, `KEY_READ` only |
+| `GetDriveTypeW`, `GetVolumePathNameW` and the file system (`metadata`, `canonicalize`) | The facts of a path: its drive type, its volume root, whether it is a folder, and its final form (junctions, links and 8.3 names resolved). Never creates, writes or lists anything |
+| `GetUserNameExW` and `WTSQuerySessionInformationW` | The account check, as in the other API modules: the account WinTune runs as against the user signed in to the current session. If they differ, or the check fails, nothing is applied |
+| The two keys of the `.reg` net below | The values directly in each key, read only |
+
+A policy value that is missing, or a DWORD of 0, is "not set". Any other DWORD,
+and a value of any other type, is "set": Learn does not say what data an enabled
+policy holds, so WinTune never fights one (FOLKLORE for the data). A key that
+exists but cannot be read is an error, never "not set". `DisablePersonalDirChange`
+is read under HKCU only, its documented scope, and `KFMBlockOptOut` under HKLM only.
+
+Every known-folder call runs inside a COM scope: `CoInitializeEx` with
+`COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE`, balanced by `CoUninitialize` when it
+returned S_OK or S_FALSE. When the thread already has COM in the other model
+(`RPC_E_CHANGED_MODE`) that is enough, and nothing is uninitialized. The path
+returned by the API is always freed with `CoTaskMemFree`, success or not.
+
+### What WinTune writes
+
+Nothing in the registry. WinTune never writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders`,
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders` or any
+other key, and never deletes a value.
+
+Each change is one `SHSetKnownFolderPath` call with flags 0 and a NULL token,
+made only on Apply or Restore, on the job worker thread. A NULL token means the
+current user of WinTune's own process token, which is why the account check
+comes first: when a standard user types another administrator's credentials at
+the UAC prompt, the process runs as that administrator and a NULL token would
+redirect that administrator's folders. Passing the session user's token instead
+is not possible (`WTSQueryUserToken` needs the SYSTEM account). `KF_FLAG_DONT_UNEXPAND`
+is never passed: the SET page and the flag page disagree on what it does (see
+Conflict 4), so the registry form of the stored path is Windows' choice. A path
+that contains a NUL character is refused with `ERROR_INVALID_NAME` (123) before
+the call, since Windows would read it only up to the NUL.
+
+The path that is written is the accepted form (ruling R1): a drive letter in
+upper case, a backslash, then the components, `/` read as `\`, repeated
+backslashes collapsed and a trailing backslash dropped (except after the drive).
+The pending choice, the confirmation and the readback comparison use the same
+string. The snapshot is different: it holds the live path exactly as `get`
+returned it (raw), not its accepted form. The final form (after `canonicalize`)
+is used only to check the rules, never written, shown or stored, so a folder
+picked through a junction or an 8.3 name is written as the user picked it. An
+accepted path is at most 259 UTF-16 units (`MAX_PATH` is 260 with the NUL); a
+character outside the BMP counts as 2.
+
+An Apply runs in this order, and any refusal before step 7 writes nothing:
+
+1. The account check, then the policy. `DisablePersonalDirChange` set is
+   `PolicyBlocked`; a policy that cannot be read is `PolicyUnknown` and also
+   refuses.
+2. A fresh `SHGetKnownFolderPath` of all six folders and of the places. A failed
+   read of any of them refuses the whole Apply (`Unreadable`), because an overlap
+   with a folder that cannot be read cannot be ruled out.
+3. For each touched folder, the Windows default (ruling R4): a failure refuses
+   only a "Windows default" choice; for a picked folder it only means the choice
+   is not treated as the default. A choice equal to the folder's live path is not
+   a change, with one exception: a "Windows default" choice equal to the live
+   path whose folder is missing (its probe says `Missing`) is kept, so the
+   default can be written again and created (spec 5.10). A picked folder equal
+   to the fresh default is treated as the Windows default.
+4. The probes (ruling R2): each touched folder's live path, unless it starts with
+   `\\`, and each target.
+5. The locks (below), then the rules (below), for every change. Any problem
+   refuses the whole Apply; a locked folder reports only its lock.
+6. A snapshot on first touch, from the live path read in step 2. An existing
+   snapshot is kept. The value is the expanded path as the API returned it: no
+   documented API returns the unexpanded form (Conflict 2).
+   Then `user-folders-backups.json` is saved, then the `.reg` is written. If
+   either fails, nothing is applied and the store is put back as it was.
+7. The writes, in the order Desktop, Documents, Downloads, Music, Pictures,
+   Videos: the SET, then for a Windows default target only the create GET (below),
+   then a GET as readback, compared by key (case-insensitive). A failed SET
+   (`SetFailed`), a failed create (`NotCreated`: the redirect stays), a failed
+   readback (`Unverified`) or another path (`Mismatch`) is reported and the next
+   folder is still written.
+8. A snapshot whose readback key equals its original's key is dropped, and the
+   store is saved again. A refused SET has no readback, so a snapshot this Apply
+   took for it is dropped. An unverified row keeps its snapshot.
+
+The report lists every change as `Downloads: C:\Users\me\Downloads → D:\Downloads`
+and every failure. Error codes with the high bit set (a failed HRESULT, for example
+`0x80070005`) print in hex; any other code (a Win32 code) prints in decimal
+(ruling R9).
+
+No change notification is sent (see Evidence, E13 and O2).
+
+### The folders
+
+The ids are the stable keys of the store, History and the drift test. The rows
+are in catalog order, which is also the write order. The "User Shell Folders
+value" column is the value name Microsoft's support article gives for each
+folder, with the same default. WinTune never writes it; it is the name the `.reg`
+net holds.
+
+| Id | `KNOWNFOLDERID` | GUID | Type | Default path | User Shell Folders value |
+| --- | --- | --- | --- | --- | --- |
+| `desktop` | `FOLDERID_Desktop` | {B4BFCC3A-DB2C-424C-B029-7FE99A87C641} | PERUSER | `%USERPROFILE%\Desktop` | `Desktop` |
+| `documents` | `FOLDERID_Documents` | {FDD39AD0-238F-46AF-ADB4-6C85480369C7} | PERUSER | `%USERPROFILE%\Documents` | `Personal` |
+| `downloads` | `FOLDERID_Downloads` | {374DE290-123F-4565-9164-39C4925E467B} | PERUSER | `%USERPROFILE%\Downloads` | `{374DE290-123F-4565-9164-39C4925E467B}` |
+| `music` | `FOLDERID_Music` | {4BD8D571-6D19-48D3-BE97-422220080E43} | PERUSER | `%USERPROFILE%\Music` | `My Music` |
+| `pictures` | `FOLDERID_Pictures` | {33E28130-4E1E-4676-835A-98395C3BC3BB} | PERUSER | `%USERPROFILE%\Pictures` | `My Pictures` |
+| `videos` | `FOLDERID_Videos` | {18989B1D-99B5-455B-841C-AB7C74E4DDFC} | PERUSER | `%USERPROFILE%\Videos` | `My Video` |
+
+`desktop`, `documents` and `pictures` are the three folders OneDrive Known Folder
+Move (KFM) can take over, and the ones `KFMBlockOptOut` names. The on-disk
+folder names are the English ones whatever the Windows language; Explorer shows a
+localized name from the folder's `desktop.ini` (OBSERVED). A catalog test pins
+each GUID against its windows-sys constant, and a drift test against this section.
+
+Also read, never written (DOCUMENTED, E4):
+
+| Place | `KNOWNFOLDERID` | GUID | Used by |
+| --- | --- | --- | --- |
+| Profile | `FOLDERID_Profile` | {5E6C858F-0E22-4760-9AFE-EA3317B67173} | The profile rule |
+| Windows | `FOLDERID_Windows` | {F38BF404-1D43-42F2-9305-67DE0B28FC23} | The system location rule |
+| Program Files | `FOLDERID_ProgramFiles` | {905E63B6-C1BF-494E-B29C-65B732D3D21A} | The system location rule |
+| Program Files (x86) | `FOLDERID_ProgramFilesX86` | {7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E} | The system location rule |
+| ProgramData | `FOLDERID_ProgramData` | {62AB5D82-FDC1-4DC3-A9DD-070D1D495D97} | The system location rule |
+| Roaming AppData | `FOLDERID_RoamingAppData` | {3EB685DB-65F9-4CF6-A03A-E3EF65729F3D} | The system location rule |
+| Local AppData | `FOLDERID_LocalAppData` | {F1B32785-6FBA-4FCF-9D55-7B8E7F157091} | The system location rule |
+| OneDrive | `FOLDERID_SkyDrive` | {A52BBA46-E9E1-435F-B3D9-28DAA648C0F6} | The OneDrive rule and lock |
+
+The flag values are the windows-sys 0.59 constants (OBSERVED; `KNOWN_FOLDER_FLAG`
+is `i32` there while both functions take a `u32`, so the backend casts once), and
+a catalog test pins each:
+
+| Flag | Value | Used for |
+| --- | --- | --- |
+| `KF_FLAG_DEFAULT_PATH` | 0x00000400 | The Windows default |
+| `KF_FLAG_NOT_PARENT_RELATIVE` | 0x00000200 | The Windows default |
+| `KF_FLAG_DONT_UNEXPAND` | 0x00002000 | Never passed |
+| `KF_FLAG_DONT_VERIFY` | 0x00004000 | Every read |
+| `KF_FLAG_CREATE` | 0x00008000 | The create GET after a reset to the Windows default |
+
+### The rules for a new location
+
+A target is checked after the form rules of the accepted path, on facts read from
+the file system, in the order of this table (the first break is the one reported;
+every break refuses). The two refusals that come from the final form
+(`NotAbsolute` and `NetworkPath` after `canonicalize`) are checked after the
+existence rules. Rules marked "both forms" are checked on the accepted form and
+on the final form, and a hit in either refuses. The drive type of `X:\` is read
+first, and the probe goes further only on a fixed (`DRIVE_FIXED`, 3) or removable
+(`DRIVE_REMOVABLE`, 2) drive, which are local (ruling R5, amended). On any other
+drive the probe stops there, so a mapped network drive cannot stall WinTune. A
+removable drive is probed so that an original saved there can be restored; as a
+new target it is still refused (`NotFixedDrive`).
+
+| Rule | Refused when | English text |
+| --- | --- | --- |
+| `Empty` | The path is empty | Choose a folder |
+| `NotAbsolute` | It does not start with a drive letter, a colon and a backslash (`C:foo`, `x`), or starts with `\\?\` or `\\.\`, or its final form is neither `\\?\X:\…` nor `\\?\UNC\…` (for example `\\?\Volume{GUID}\…`, ruling R6) | Use a full path that starts with a drive letter |
+| `NetworkPath` | It starts with `\\` (a UNC path), or its final form is `\\?\UNC\…` | Network paths are not supported |
+| `RelativeComponent` | A component is `.` or `..` (never resolved: Learn calls such a path relative) | The path must not contain . or .. parts |
+| `TrailingSpaceOrDot` | A component ends with a space or a period | A folder name must not end with a space or a dot |
+| `TooLong` | More than 259 UTF-16 units | The path is too long (259 characters at most) |
+| `Unreadable` | The probe failed with a code | Windows could not check the folder (error N) |
+| `NotFixedDrive` | The drive type is not `DRIVE_FIXED` (removable, network, CD-ROM, RAM disk, unknown, no root) | The folder must be on a fixed local drive |
+| `Missing` | The folder does not exist. Waived only for the Windows default (ruling R3) | The folder does not exist |
+| `NotADirectory` | The path exists and is a file. Never waived, the default included (ruling R3) | The path is not a folder |
+| `DriveRoot` | The target, in both forms, equals the root of its volume (`D:\`, or the root of a volume mounted in a folder) | A whole drive cannot be used |
+| `SameAsOther`, `InsideOther`, `ContainsOther` | Both forms: equal to, inside, or containing the live path or the pending path of any other of the six folders, or the final form of either when it was probed (so two junctions to one directory meet) | Same folder as X, Inside the X folder, Contains the X folder |
+| `ProfileRoot` | Both forms: equal to the profile folder or containing it. A subfolder of the profile is allowed: that is where the defaults live | The profile folder itself cannot be used |
+| `SystemLocation` | Both forms: equal to, inside or containing the Windows folder, Program Files, Program Files (x86), ProgramData, Roaming AppData or Local AppData | Windows and program folders cannot be used |
+| `InsideOneDrive` | Both forms: equal to or inside a OneDrive folder, because Learn says to use KFM for that (E6) | OneDrive manages folders inside it |
+
+Notes on the rules:
+
+- **Fixed drive before existence.** A path on a non-fixed drive reads
+  `NotFixedDrive`, never `Missing` (ruling R5).
+- **Overlap uses the live path as well as the pending one.** So two folders
+  cannot swap places in one Apply: for a moment both would point at the same
+  path, the state Learn's support article says Windows does not undo (E12). A
+  swap takes two Applies through a third location. A target inside or equal to
+  the folder's own live path is allowed.
+- **Case.** Paths compare by a key: the normal form with every character
+  lower-cased per character. NTFS compares with its own upcase table, and the two
+  agree except for rare characters (O6).
+- **OneDrive.** A OneDrive folder is whatever `FOLDERID_SkyDrive` and the three
+  environment variables name (O3); no folder name is assumed.
+- **Environment strings.** WinTune never expands or writes `%…%` forms.
+
+### The Windows default
+
+"Windows default" is the path `SHGetKnownFolderPath` returns with
+`KF_FLAG_DEFAULT_PATH | KF_FLAG_NOT_PARENT_RELATIVE | KF_FLAG_DONT_VERIFY`, read at
+scan time and again at Apply. It follows the profile that is loaded: on a machine
+whose profiles live on `D:\Users`, or whose profile folder is `C:\Users\me.CONTOSO`,
+the default is under that folder. For these six folders the parent is the profile,
+which cannot be redirected, so `KF_FLAG_NOT_PARENT_RELATIVE` changes nothing today.
+
+The rules above apply to it, except that it may be missing (only `Missing` is
+waived; a file at the default path is `NotADirectory`, ruling R3). The overlap rule
+still applies: a default that another folder occupies is refused.
+
+**Creating it.** After the SET of a Windows default target, and only then, the
+engine calls `SHGetKnownFolderPath` with `KF_FLAG_CREATE` alone (the create GET).
+It creates the folder at its now-default path with "the security provisions
+predefined for that folder" when it is missing, and does nothing when it exists.
+It is never called for a folder the user picked (which must exist) and never on
+Restore. Learn allows `KF_FLAG_CREATE` only with the GET functions, not with the
+SET (Conflict 1). A failed create is `NotCreated`; the redirect stays and the
+readback still runs.
+
+### Locks
+
+A locked row cannot be changed or restored by WinTune. An Apply that touches it
+refuses as a whole (step 5 above); a Restore reports the lock for that folder and
+still restores the others.
+
+- **`DisablePersonalDirChange` set.** Every Apply and Restore refuses with
+  `PolicyBlocked`, History restores included. A policy that cannot be read refuses
+  too (`PolicyUnknown`).
+- **A folder inside OneDrive.** Its live path is equal to or inside a OneDrive
+  folder: `ManagedByOneDrive`. The reason is "by policy" when `KFMBlockOptOut` is
+  set and the folder is one of the three KFM folders, else plain OneDrive. The lock
+  follows the folder's location, not the policy alone: a Desktop that is not in
+  OneDrive stays editable under `KFMBlockOptOut`, which forces only folders kept in
+  OneDrive (E10). The advice is to stop the backup in OneDrive: settings, the
+  Backup tab, Manage backup (E11).
+  **The OneDrive-gone case (ruling R10).** Reads pass `KF_FLAG_DONT_VERIFY`, so
+  `FOLDERID_SkyDrive` still returns `%USERPROFILE%\OneDrive` after OneDrive is
+  unlinked or uninstalled. A folder left inside it stays locked, and the advice
+  cannot be followed. v1 keeps the rule as specified; checklist item 11 records
+  what happens for the owner.
+- **A folder on a network path.** Its live path starts with `\\`, or its volume is
+  `DRIVE_REMOTE` (4): `ManagedNetwork`. This is usually Folder Redirection set by
+  Group Policy, which has no single documented value a program can read, so
+  WinTune treats a network location as managed and v1 cannot write one back.
+
+### Restore
+
+**Restore original** (a row, or History) asks first, and then runs:
+
+1. The account check and the policy, as Apply (whole refusal).
+2. A fresh read of all six folders and of the places (whole refusal on a failure).
+3. For each stored id, in catalog order, one by one. A problem on one id is reported
+   while the others are still restored: `UnknownSetting` (an id this version does
+   not know), `NoOriginal`, a lock (`ManagedByOneDrive`, `ManagedNetwork`), an
+   original that no longer qualifies (below), or an overlap.
+4. The stored path is set exactly as saved (no `create_current`), read back, the
+   snapshot is dropped only on a match, and the store is saved if it changed. A
+   restore writes no `.reg`.
+
+What a restored original is checked against is smaller than for a new choice,
+because the stored path is where the folder was before WinTune touched it, so
+putting it back is not a new choice. It is checked for:
+
+- **Its form.** The stored string goes through the same normalization first. A UNC
+  path is refused as `NetworkPath` and a relative path as `NotAbsolute`, and
+  neither is ever probed. So a hand-edited original is refused only when it is
+  malformed (UNC, relative, a device path) or on a drive that is neither fixed
+  nor removable (below); one that names an existing local folder is restored as
+  written. The backup store is trusted like every other WinTune store under
+  `%ProgramData%\Wintune`.
+- **Its drive.** An original on a fixed or a removable drive (a USB disk, an SD
+  card) is probed and checked like any other. An original on any other drive
+  (network, CD-ROM, RAM disk, unknown, no root) is refused as `NotFixedDrive`,
+  because the probe stops at the drive type (ruling R5) and so its existence
+  cannot be checked; writing a path whose existence is unknown is the riskier
+  side. To put such a folder back, use Explorer: the folder's Properties, the
+  Location tab.
+- **Its existence.** A stored path that no longer exists, or is now a file, is
+  `OriginalMissing`: "The original folder no longer exists: PATH. Choose Windows
+  default instead." WinTune never recreates it. A probe that fails for another
+  reason is refused as `Unreadable`.
+- **Overlap.** The same overlap rule as Apply, on both forms, against **every one of
+  the six folders' current locations** and **the other restored targets**, and
+  against the final forms of those that were probed. So
+  swapping two folders back, when each one's original is the other's current path,
+  is refused, for the reason of the Apply swap above: it takes two restores through
+  an intermediate location. An original refused by this rule still counts for the
+  others.
+
+The network, drive-root, profile, system-location and OneDrive-target rules are
+not applied to a restore. An original that broke one of them is restored as it was.
+
+Two behaviours go beyond the design (5.8 step 4 of
+`docs/superpowers/specs/2026-12-06-user-folders-design.md`). First, the stored path
+goes through the form normalization as a guard, so a UNC or relative string is
+refused and never probed. Second, an original on a drive that is neither fixed nor
+removable is refused (`NotFixedDrive`) instead of being written unchecked.
+
+**A nested original (ruling R11).** An original that was nested in another folder
+(Music at `D:\Docs\Music` with Documents at `D:\Docs`) is still refused by the
+overlap rule, as `InsideOther`, whose text names the other folder: the risk Learn
+describes (E12) outweighs "not a new choice". To get such a folder back, put the
+other folder somewhere that does not contain it first.
+
+### The store
+
+Before the first change to a folder, its path is saved in
+`user-folders-backups.json` (in `%ProgramData%\Wintune`, per user then folder id, as
+`{ timestamp, value }` where `value` is the original path as a string). For example
+`{"users":{"U":{"downloads":{"timestamp":"…","value":"C:\\Users\\U\\Downloads"}}}}`.
+If the file cannot be read, Apply and Restore are blocked. If saving it or the `.reg`
+fails, nothing is applied. A folder id this version does not know is listed by its raw
+id, and its restore is reported as an unknown setting. A snapshot is dropped only
+after a successful restore or when the folder is back at its original by key.
+
+### The `.reg` net
+
+Each Apply first writes `reg-backups\<stamp>-user-folders.reg`: the values directly
+in these two keys, as single values, with no subkey and never a key or value delete
+line. A key that does not exist is skipped.
+
+- `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders`
+- `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders`
+
+It holds the values for every known folder of the user, not only the six. It is a
+last-resort net, and **WinTune never imports it**. Importing it by hand writes the
+registry behind the API: running programs and Explorer are not told, so it needs
+an Explorer restart or a sign-out (E12). It also puts back every value of both
+keys, `AppData` and the other known folders included. Use **Restore original** in
+History instead. A restore writes no `.reg`.
+
+### Evidence
+
+Learn pages are given by their full URL. A claim marked DOCUMENTED is what the page
+says. A value is only DOCUMENTED when a Learn page gives it.
+
+| # | Claim | Status | Source |
+| --- | --- | --- | --- |
+| E1 | `SHGetKnownFolderPath`: a NULL token is the current user; the caller frees the path with `CoTaskMemFree` whether it succeeds or not; no trailing backslash; `E_FAIL` and `E_INVALIDARG` | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath |
+| E2 | `SHSetKnownFolderPath` redirects a known folder; flags are 0 or `KF_FLAG_DONT_UNEXPAND`; a path of at most `MAX_PATH`, not empty; a NULL token is the calling application's user; per-user folders need User privileges (the page also says the caller needs Administrator privileges: self-contradictory); not for FIXED and VIRTUAL folders. It does not say that it moves or copies contents | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shsetknownfolderpath |
+| E3 | The `KF_FLAG_*` values and meanings; `KF_FLAG_DONT_VERIFY` returns the path even if the folder is absent; `KF_FLAG_DEFAULT_PATH` and `KF_FLAG_NOT_PARENT_RELATIVE`; `KF_FLAG_CREATE` only with the GET functions; `KF_FLAG_DONT_UNEXPAND` only with the SET | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ne-shlobj_core-known_folder_flag |
+| E4 | The GUIDs, types and default paths of the tables above | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid |
+| E5 | Call `CoInitializeEx` before `SHGetKnownFolderPath`; free the path with `CoTaskMemFree` | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/shell/known-folders |
+| E6 | PERUSER and COMMON folders are redirectable, also to the network; use the SET or `IKnownFolder::SetPath`; use OneDrive KFM to put Documents, Pictures or Desktop in OneDrive | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/shell/working-with-known-folders |
+| E7 | `CoTaskMemFree` | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-cotaskmemfree |
+| E8 | `CoInitializeEx` return values and balancing (S_FALSE included); MTA for threads without a window; `COINIT_DISABLE_OLE1DDE` | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex and https://learn.microsoft.com/en-us/windows/win32/learnwin32/initializing-the-com-library |
+| E9 | `DisablePersonalDirChange`: User scope, key `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer` (so HKCU). The data of an enabled policy is not stated: WinTune reads any non-zero DWORD as set | DOCUMENTED | https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-desktop |
+| E10 | `KFMBlockOptOut` under `HKLM\SOFTWARE\Policies\Microsoft\OneDrive` forces Documents, Pictures and Desktop to stay in OneDrive; KFM needs `DisablePersonalDirChange` disabled or not configured | DOCUMENTED | https://learn.microsoft.com/en-us/sharepoint/use-group-policy |
+| E11 | KFM policies; users stop KFM in OneDrive: settings, Backup, Manage backup | DOCUMENTED | https://learn.microsoft.com/en-us/sharepoint/redirect-known-folders |
+| E12 | The `User Shell Folders` value names and defaults; mapping one personal folder to another leaves the two joined; restart Explorer, sign out or restart after a registry edit | DOCUMENTED | https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/change-personal-folder-location-fails |
+| E13 | `SHChangeNotify` events; `SHCNE_ASSOCCHANGED` is about file associations. No event for a known-folder redirect is documented, so WinTune sends none | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shchangenotify |
+| E14 | A name must not end with a space or a period; fully qualified and relative paths; UNC; `\\?\` turns off parsing | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file |
+| E15 | `MAX_PATH` is 260 including the NUL | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation |
+| E16 | `GetDriveTypeW` needs a trailing backslash; `DRIVE_UNKNOWN` 0, `DRIVE_NO_ROOT_DIR` 1, `DRIVE_REMOVABLE` 2, `DRIVE_FIXED` 3, `DRIVE_REMOTE` 4, `DRIVE_CDROM` 5, `DRIVE_RAMDISK` 6 | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew |
+| E17 | `GetVolumePathNameW` returns the volume root, mounted folders and junctions included, and succeeds for a missing trailing element when the volume exists | DOCUMENTED | https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumepathnamew |
+| O1 | `SHSetKnownFolderPath` does not check that the target exists. WinTune never relies on it | OBSERVED (to test) | Checklist item 4 |
+| O2 | Explorer and open programs pick up the new path at once, or after a restart or a sign-out | FOLKLORE | Checklist items 7 and 14 |
+| O3 | The environment variables `OneDrive`, `OneDriveConsumer` and `OneDriveCommercial` locate OneDrive folders; a work OneDrive may be found only through `OneDriveCommercial` | OBSERVED | Checklist item 12 |
+| O4 | `HKCU\...\Explorer\Shell Folders` mirrors the expanded paths for old programs | FOLKLORE | Read only, for the `.reg` net |
+| O5 | A drive-root target makes Explorer show the whole drive as that folder (`desktop.ini` at the root) | FOLKLORE | The `DriveRoot` rule |
+| O6 | Lower-casing per character matches the file system's case-insensitive comparison, except for rare characters | FOLKLORE (close, not exact) | The path comparison key |
+| (none) | The `FOLDERID_*` GUIDs, the five `KF_FLAG_*` values and the COM and file API names and features match the windows-sys 0.59 sources | OBSERVED | `Win32/UI/Shell`, `Win32/System/Com` (feature `Win32_System_Com`, the only feature added), `Win32/Storage/FileSystem`; a catalog test pins each value |
+| (none) | The on-disk folder names are the English ones whatever the Windows language; Explorer shows a localized name from `desktop.ini` | OBSERVED | Development PC |
+| (none) | A USB hard disk usually reports `DRIVE_FIXED` and a thumb drive `DRIVE_REMOVABLE` | FOLKLORE | Checklist item 13 |
+| (none) | winit calls `OleInitialize` on the window thread and rfd initialises COM for its dialogs, so the known-folder calls (job threads only) can meet `RPC_E_CHANGED_MODE` | OBSERVED | winit 0.30.13 `window.rs`, rfd 0.15.4 `win_cid/utils.rs` |
+
+**Conflict 1 (`KF_FLAG_CREATE` on the SET).** The design says to pass
+`KF_FLAG_CREATE` for the Windows default. Learn allows it only with the GET
+functions (E3). WinTune keeps the intent: a GET with `KF_FLAG_CREATE`, made right
+after the SET and only for a Windows default target.
+
+**Conflict 2 (the unexpanded form).** The design prefers the unexpanded form of a
+path for the snapshot "if available". No documented API returns it, only the
+registry, which WinTune does not use as a source. The snapshot is the expanded path,
+so a snapshot inside the profile does not follow a later rename of the profile
+folder.
+
+**Conflict 3 (the change notification).** The design left it to the documents:
+`SHCNE_ASSOCCHANGED` is documented for file associations only, and no event is
+documented for a redirect (E13). WinTune sends nothing, so Explorer may show the
+old location until it restarts (checklist item 7).
+
+**Conflict 4 (`KF_FLAG_DONT_UNEXPAND`).** The SET page says that with the flag,
+portions of the path "may be represented by environment strings"; the flag enum
+page says it stores the full path without environment strings (E2 and E3). The
+two pages say opposite things. WinTune passes flags 0, which both allow, and the
+registry form of the stored path is Windows' choice (checklist item 9).
+
+### Not handled here
+
+- Moving, copying or deleting files, and recreating a missing original. The
+  SET does not move files; the only documented API that does,
+  `IKnownFolderManager::Redirect` with `KF_REDIRECT_COPY_CONTENTS`, is COM and out
+  of scope.
+- Other known folders (Saved Games, Favorites, Contacts, Links, Searches,
+  3D Objects), the public folders, and library membership.
+- Managing OneDrive Known Folder Move. WinTune reads it to stay out of its way and
+  never starts, stops or imitates it.
+- Network locations, mapped drives and removable media as a target (v1).
+- Writing any registry key, and a change listener: a change made in Explorer while
+  WinTune is open shows at the next scan.
+- A test that calls a real `SHSetKnownFolderPath` or a `KF_FLAG_CREATE` GET.
+
+#### Pre-merge checklist (User folders)
+
+Not run by the developer: the engine is covered by tests with a fake backend, and
+the `.reg` and the policy reads by tests in a registry sandbox. One real
+read-only test calls every `get`, `get_default`, `places()` and `policy()` and
+probes temp folders. No test calls a real SET or the create GET, and nothing was
+changed through WinTune and then looked at in Explorer. The owner runs this on a
+real PC and records each result next to its item. Items 1 to 15 are the design's
+list; item 16 was added with the engine, because the CI runner has no OneDrive.
+Items 4 and 16 need only the engine and can be run as soon as it is merged.
+Items 1 to 3 and 5 to 15 need the User folders page, which is not built yet: they
+are run before the page is merged.
+
+- [ ] 1. Change Downloads to `D:\Test`, Apply: the readback matches (no Mismatch);
+  Explorer's Downloads (navigation pane and Quick access) opens `D:\Test`.
+  Result: ______
+- [ ] 2. With Downloads at `D:\Test`, download a file in a browser: it lands in
+  `D:\Test` (record whether the browser needed a restart). Result: ______
+- [ ] 3. The files that were in the old Downloads are still there, untouched, and
+  "Open old folder" opens it. Result: ______
+- [ ] 4. On a test account, from PowerShell (`Add-Type` with a P/Invoke of
+  `SHSetKnownFolderPath`), redirect Music to a path that does not exist: record
+  whether the call returns an error. Put Music back the same way. WinTune never
+  relies on it (O1). Result: ______
+- [ ] 5. Restore original from the row: Downloads is back at the profile path, the
+  snapshot is gone, History shows the restore. Result: ______
+- [ ] 6. Windows default after renaming the default Downloads folder away: the
+  confirmation says Windows will create it; after Apply it exists, with its
+  Explorer name ("Downloads" or "Téléchargements") and icon. Rename the old folder
+  back afterwards. Result: ______
+- [ ] 7. After a change, record when Explorer shows the new location: open windows,
+  new windows, after an Explorer restart, after sign-out (O2). Result: ______
+- [ ] 8. Set Videos to a test folder, Apply, delete that test folder: the scan shows
+  "Folder missing"; Restore original works. Result: ______
+- [ ] 9. After a change, `reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"`
+  shows the new value; after Restore original of a folder inside the profile,
+  record whether it is stored as `%USERPROFILE%\…` again (Conflict 4). Result: ______
+- [ ] 10. Set `DisablePersonalDirChange`=1 under the HKCU policy key (test machine),
+  rescan: the banner shows, every change is blocked, History restore is refused.
+  Remove the value. Result: ______
+- [ ] 11. On a machine with OneDrive backing up Desktop, Documents or Pictures:
+  those rows show "Backed up by OneDrive" and cannot be changed; record what
+  OneDrive shows. With `KFMBlockOptOut`=1 (test machine) the pill reads "Managed
+  by your organization". Then unlink OneDrive (test account) and rescan: record
+  whether the rows stay "Backed up by OneDrive" (expected in v1, ruling R10: a
+  folder left in `%USERPROFILE%\OneDrive` stays locked). Result: ______
+- [ ] 12. With a work or school OneDrive: the folder is found (its path matches
+  `OneDriveCommercial`) and rows inside it are locked (O3). Result: ______
+- [ ] 13. Pick a folder on a USB thumb drive, then on a USB hard disk: record
+  `GetDriveTypeW` for each (the first refused, the second probably accepted).
+  Result: ______
+- [ ] 14. Sign out and in after a change: WinTune, Explorer and the Location tab of
+  the folder's Properties show the new path. Restore it. Result: ______
+- [ ] 15. Open the `.reg` of an Apply, in `%ProgramData%\Wintune\reg-backups`, the
+  newest `*-user-folders.reg`, in Notepad (do not double-click it: that imports it).
+  It holds the direct values of `User Shell Folders` and `Shell Folders`, no subkey
+  and no delete line. Result: ______
+- [ ] 16. Run the real read-only test (`cargo test --locked every_real_read_succeeds`)
+  on a PC where Documents and Pictures are moved
+  into OneDrive: every `get`, `get_default`, `places()` and `policy()` returns, the
+  paths are absolute, and OneDrive appears in `places()`. The CI runner has none,
+  so no run has seen a OneDrive folder. Result: ______
+
+Record anything that differs, with the step and the Windows version, before
+merging.
+
 ## Sources
 
 - Microsoft Learn, *SystemParametersInfoW function* and *SystemParametersInfoA
@@ -1782,6 +2271,15 @@ merging.
   the flag bits and which are ignored on a SET, the ranges, the hot keys and
   the sizes. Where the values live, any default, the notification range and what
   the qualified bits do on current Windows are not documented there.
+- Microsoft Learn, *SHGetKnownFolderPath*, *SHSetKnownFolderPath*, *KNOWN_FOLDER_FLAG*,
+  *KNOWNFOLDERID*, *Known Folders*, *Working with Known Folders*, *GetDriveTypeW*,
+  *GetVolumePathNameW*, *Naming Files, Paths, and Namespaces*, the Desktop policy CSP,
+  the OneDrive Group Policy and Known Folder Move pages, and Microsoft's support
+  article on changing a personal folder location: the calls and their flags, the
+  GUIDs, the policies and the User Shell Folders value names. Whether the SET
+  checks that its target exists, when Explorer and open programs see a change, the
+  data of an enabled policy and the OneDrive environment variables are not
+  documented there.
 - Microsoft Learn, *Environment Variables*, *Changing Environment Variables*,
   *Win32_Environment class*, *WM_SETTINGCHANGE message*, *Registry value types*,
   *setx* and *Command-line string limitation*: where the variables live, the

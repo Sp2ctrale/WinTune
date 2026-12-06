@@ -8,7 +8,7 @@
 
 use super::{
     account_problem, check_target, english_issue, export_user_folders, final_forms, lock_of,
-    normalize_path, same_path, save_uf_store, FoldersApi, PathFacts, Places, PolicyState,
+    normalize_path, same_path, save_uf_store, FoldersApi, PathFacts, PathKind, Places, PolicyState,
     UfBackupStore, UfChange, UfChoice, UfContext, UfFailure, UfId, UfIssue, UfLock, UfProblem,
     UfRead,
 };
@@ -311,7 +311,9 @@ struct Target {
 }
 
 /// Step 3's `get_default` of each touched id and the resolution of its
-/// choice to an accepted form; a target same as the live path is dropped.
+/// choice to an accepted form; a target same as the live path is dropped,
+/// except a Windows default whose folder is missing: it is written and
+/// created again (spec 5.10, "Windows default stays available").
 fn resolve(
     api: &dyn FoldersApi,
     wanted: &BTreeMap<UfId, &UfChoice>,
@@ -343,7 +345,13 @@ fn resolve(
         };
         match target {
             Err(rule) => out.problem(UfProblem::Invalid { id, rule }),
-            Ok(t) if live.get(&id).is_some_and(|l| same_path(&t.path, l)) => {}
+            Ok(t) if live.get(&id).is_some_and(|l| same_path(&t.path, l)) => {
+                let recreate = matches!(choice, UfChoice::WindowsDefault)
+                    && api.probe(&t.path).kind == PathKind::Missing;
+                if recreate {
+                    targets.insert(id, t);
+                }
+            }
             Ok(t) => {
                 targets.insert(id, t);
             }
@@ -1091,6 +1099,50 @@ mod tests {
         );
         assert_eq!(r.done, [Downloads, Music]);
         assert_eq!(h.fake.value(Music), r"D:\M");
+    }
+
+    #[test]
+    fn windows_default_recreates_a_deleted_default_folder() {
+        // Downloads is at its default, and that folder was deleted.
+        let mut h = H::new();
+        h.fake
+            .put_facts(DL, path_facts(PathKind::Missing, DL, None));
+
+        let r = h.apply(&[windows_default(Downloads)]);
+
+        assert_eq!(r.issues, []);
+        let calls = h.fake.calls();
+        let at = calls
+            .iter()
+            .position(|c| matches!(c, UfCall::Set(..)))
+            .expect("a SET");
+        assert_eq!(
+            calls[at..],
+            [
+                UfCall::Set(Downloads, DL.into()),
+                UfCall::Create(Downloads),
+                UfCall::Get(Downloads),
+            ]
+        );
+        assert_eq!(r.done, [Downloads]);
+        assert_eq!(h.fake.probe(DL).kind, PathKind::Dir);
+        assert_eq!(h.original("downloads"), None, "back at its original");
+        assert_eq!(h.on_disk(), UfBackupStore::default());
+
+        // The default exists: no change, no call.
+        let mut h = H::new();
+        let r = h.apply(&[windows_default(Downloads)]);
+        assert_eq!(r.issues, []);
+        assert!(writes(&h.fake).is_empty());
+        assert!(h.f.reg_files().is_empty());
+
+        // A picked folder equal to the missing live path stays no change.
+        let mut h = H::new();
+        h.fake
+            .put_facts(DL, path_facts(PathKind::Missing, DL, None));
+        let r = h.apply(&[pick(Downloads, DL)]);
+        assert_eq!(r.issues, []);
+        assert!(writes(&h.fake).is_empty());
     }
 
     #[test]

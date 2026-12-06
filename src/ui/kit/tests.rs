@@ -343,12 +343,13 @@ fn icon_ordinal(i: Icon) -> usize {
         Theme => 26,
         Terminal => 27,
         Accessibility => 28,
+        UserFolders => 29,
     }
 }
 
 #[test]
 fn icon_all_lists_every_variant_once() {
-    assert_eq!(Icon::ALL.len(), 29);
+    assert_eq!(Icon::ALL.len(), 30);
     for (n, i) in Icon::ALL.iter().enumerate() {
         assert_eq!(icon_ordinal(*i), n);
     }
@@ -370,6 +371,7 @@ fn glyphs_are_private_use_and_unique_except_explorer_folder() {
     }
     assert_eq!(icons::glyph(Icon::Home), '\u{E80F}');
     assert_eq!(icons::glyph(Icon::Folder), '\u{E8B7}');
+    assert_ne!(icons::glyph(Icon::UserFolders), icons::glyph(Icon::Folder));
 }
 
 #[test]

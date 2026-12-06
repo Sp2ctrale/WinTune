@@ -152,10 +152,6 @@ impl WinTuneApp {
 
     /// The path the row shows: the pending target, the raw text of a
     /// refused pick, else the live path. `None` when none is known.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the User folders page (Task 5)")
-    )]
     pub(super) fn uf_shown(&self, id: UfId) -> Option<String> {
         self.uf_shown_facts(id).map(|(path, _)| path)
     }
@@ -192,10 +188,6 @@ impl WinTuneApp {
 
     /// "Change…": the picker opens at the shown folder when it exists; a
     /// cancel changes nothing. Never on a locked row.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the User folders page (Task 5)")
-    )]
     pub(super) fn pick_uf_folder(&mut self, id: UfId) {
         if self.uf_row_locked(id) {
             return;
@@ -213,10 +205,6 @@ impl WinTuneApp {
 
     /// The rule the pending choice of `id` breaks, as Apply would report
     /// it; `None` without a pending choice or when it may be written.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the User folders page (Task 5)")
-    )]
     pub(super) fn uf_row_rule(&self, id: UfId) -> Option<UfRule> {
         let scan = self.uf_scan.as_ref()?;
         pending_rules(scan, &self.uf_pending).get(&id).copied()
@@ -262,19 +250,11 @@ impl WinTuneApp {
             .collect()
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the User folders page (Task 5)")
-    )]
     pub(super) fn uf_pending_count(&self) -> usize {
         self.uf_changes().len()
     }
 
     /// "Discard": forgets the pending choices.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the User folders page (Task 5)")
-    )]
     pub(super) fn discard_uf_changes(&mut self) {
         self.uf_pending.clear();
     }

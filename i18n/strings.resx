@@ -3274,4 +3274,82 @@ Restoring the original puts the choice back, but Windows protects it with a hash
   <data name="uf.confirm.restore_blocked" xml:space="preserve">
     <value>{0} cannot go back yet: {1} is in the way. Move {1} somewhere else first, then restore {0}.</value>
   </data>
+  <data name="nav.user_folders" xml:space="preserve">
+    <value>User folders</value>
+  </data>
+  <data name="uf.section.folders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="uf.subtitle" xml:space="preserve">
+    <value>Desktop, Documents, Downloads, Music, Pictures and Videos: where Windows keeps them, each with an undo.</value>
+  </data>
+  <data name="uf.header_note" xml:space="preserve">
+    <value>WinTune changes where Windows keeps these folders. It never moves your files: files already in a folder stay where they are. Programs that are open may keep using the old folder until you restart them.</value>
+  </data>
+  <data name="uf.search" xml:space="preserve">
+    <value>Search folders</value>
+  </data>
+  <data name="uf.scanning" xml:space="preserve">
+    <value>Reading your folder locations…</value>
+  </data>
+  <data name="uf.no_match" xml:space="preserve">
+    <value>No folder matches your search.</value>
+  </data>
+  <data name="uf.change" xml:space="preserve">
+    <value>Change…</value>
+  </data>
+  <data name="uf.now" xml:space="preserve">
+    <value>Now: {0}</value>
+  </data>
+  <data name="uf.files_stay" xml:space="preserve">
+    <value>Files already in the old folder stay there.</value>
+  </data>
+  <data name="uf.original_missing" xml:space="preserve">
+    <value>The original folder no longer exists</value>
+  </data>
+  <data name="uf.restore_blocked" xml:space="preserve">
+    <value>{0} is in the way. Move {0} somewhere else first, then restore.</value>
+  </data>
+  <data name="uf.windows_default" xml:space="preserve">
+    <value>Windows default ({0})</value>
+  </data>
+  <data name="uf.default_same" xml:space="preserve">
+    <value>Already at the Windows default</value>
+  </data>
+  <data name="uf.open_folder" xml:space="preserve">
+    <value>Open folder</value>
+  </data>
+  <data name="uf.open_old_folder" xml:space="preserve">
+    <value>Open old folder</value>
+  </data>
+  <data name="uf.pill.not_applied" xml:space="preserve">
+    <value>Not applied</value>
+  </data>
+  <data name="uf.pill.missing" xml:space="preserve">
+    <value>Folder missing</value>
+  </data>
+  <data name="uf.pill.managed" xml:space="preserve">
+    <value>Managed by your organization</value>
+  </data>
+  <data name="uf.pill.onedrive" xml:space="preserve">
+    <value>Backed up by OneDrive</value>
+  </data>
+  <data name="uf.pill.network" xml:space="preserve">
+    <value>On a network location</value>
+  </data>
+  <data name="uf.note.missing" xml:space="preserve">
+    <value>Windows keeps {0} in a folder that no longer exists. Programs that save here may fail.</value>
+  </data>
+  <data name="uf.note.onedrive" xml:space="preserve">
+    <value>To move it, stop its backup in OneDrive: Settings &gt; Sync and backup &gt; Manage backup.</value>
+  </data>
+  <data name="uf.note.network" xml:space="preserve">
+    <value>Change it with the tools your organization provides.</value>
+  </data>
+  <data name="uf.up_to_date" xml:space="preserve">
+    <value>All changes applied</value>
+  </data>
+  <data name="uf.nothing_to_apply" xml:space="preserve">
+    <value>Nothing to apply</value>
+  </data>
 </root>

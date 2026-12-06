@@ -57,10 +57,6 @@ impl WinTuneApp {
     /// it always asks first (spec 5.6): a folder change empties what the
     /// user sees in Explorer. `_ctx` keeps the call alike to every page's
     /// Apply; the job starts from the answer.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first used by the User folders page (Task 5)")
-    )]
     pub(super) fn start_uf_apply(&mut self, _ctx: &egui::Context) {
         if self.refuse_uf_apply() || self.uf_changes().is_empty() {
             return;

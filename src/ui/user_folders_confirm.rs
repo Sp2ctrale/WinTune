@@ -10,7 +10,7 @@ use crate::user_folders::{is_default_choice, PathKind, UfId, UfRule};
 use std::collections::BTreeSet;
 
 /// The folder an overlap rule names.
-fn other_of(rule: UfRule) -> Option<UfId> {
+pub(super) fn other_of(rule: UfRule) -> Option<UfId> {
     match rule {
         UfRule::SameAsOther { other }
         | UfRule::InsideOther { other }
@@ -81,13 +81,6 @@ impl WinTuneApp {
     /// saved originals: one line per folder, keys this version does not
     /// know first and raw, then the others in catalog order, each as
     /// "{title}: {now} → {original}"; then why a folder cannot go back yet.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "first used by the User folders page (Task 5) and Saved originals (Task 6)"
-        )
-    )]
     pub(super) fn request_restore_user_folders(&mut self, ids: Vec<String>) {
         if ids.is_empty() {
             return;

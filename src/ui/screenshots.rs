@@ -232,6 +232,7 @@ fn slug(page: ActiveTab) -> &'static str {
         ActiveTab::VisualEffects => "visual-effects",
         ActiveTab::RegionFormats => "region-formats",
         ActiveTab::AccessibilityKeys => "accessibility-keys",
+        ActiveTab::UserFolders => "user-folders",
         ActiveTab::Gallery => "icons",
         ActiveTab::History => "history",
         ActiveTab::Settings => "settings",

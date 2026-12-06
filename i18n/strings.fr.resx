@@ -3273,4 +3273,82 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   <data name="uf.confirm.restore_blocked" xml:space="preserve">
     <value>{0} ne peut pas encore revenir : {1} occupe cet emplacement. Déplacez d'abord {1} ailleurs, puis restaurez {0}.</value>
   </data>
+  <data name="nav.user_folders" xml:space="preserve">
+    <value>Dossiers personnels</value>
+  </data>
+  <data name="uf.section.folders" xml:space="preserve">
+    <value>Dossiers</value>
+  </data>
+  <data name="uf.subtitle" xml:space="preserve">
+    <value>Bureau, Documents, Téléchargements, Musique, Images et Vidéos : où Windows les range, chacun avec une annulation.</value>
+  </data>
+  <data name="uf.header_note" xml:space="preserve">
+    <value>WinTune change l'endroit où Windows range ces dossiers. Il ne déplace jamais vos fichiers : les fichiers déjà présents dans un dossier y restent. Les programmes ouverts peuvent continuer à utiliser l'ancien dossier jusqu'à leur redémarrage.</value>
+  </data>
+  <data name="uf.search" xml:space="preserve">
+    <value>Rechercher un dossier</value>
+  </data>
+  <data name="uf.scanning" xml:space="preserve">
+    <value>Lecture de l'emplacement de vos dossiers…</value>
+  </data>
+  <data name="uf.no_match" xml:space="preserve">
+    <value>Aucun dossier ne correspond à votre recherche.</value>
+  </data>
+  <data name="uf.change" xml:space="preserve">
+    <value>Modifier…</value>
+  </data>
+  <data name="uf.now" xml:space="preserve">
+    <value>Actuellement : {0}</value>
+  </data>
+  <data name="uf.files_stay" xml:space="preserve">
+    <value>Les fichiers déjà présents dans l'ancien dossier y restent.</value>
+  </data>
+  <data name="uf.original_missing" xml:space="preserve">
+    <value>Le dossier d'origine n'existe plus</value>
+  </data>
+  <data name="uf.restore_blocked" xml:space="preserve">
+    <value>{0} occupe cet emplacement. Déplacez d'abord {0} ailleurs, puis restaurez.</value>
+  </data>
+  <data name="uf.windows_default" xml:space="preserve">
+    <value>Emplacement par défaut de Windows ({0})</value>
+  </data>
+  <data name="uf.default_same" xml:space="preserve">
+    <value>Déjà à l'emplacement par défaut de Windows</value>
+  </data>
+  <data name="uf.open_folder" xml:space="preserve">
+    <value>Ouvrir le dossier</value>
+  </data>
+  <data name="uf.open_old_folder" xml:space="preserve">
+    <value>Ouvrir l'ancien dossier</value>
+  </data>
+  <data name="uf.pill.not_applied" xml:space="preserve">
+    <value>Non appliqué</value>
+  </data>
+  <data name="uf.pill.missing" xml:space="preserve">
+    <value>Dossier introuvable</value>
+  </data>
+  <data name="uf.pill.managed" xml:space="preserve">
+    <value>Géré par votre organisation</value>
+  </data>
+  <data name="uf.pill.onedrive" xml:space="preserve">
+    <value>Sauvegardé par OneDrive</value>
+  </data>
+  <data name="uf.pill.network" xml:space="preserve">
+    <value>Sur un emplacement réseau</value>
+  </data>
+  <data name="uf.note.missing" xml:space="preserve">
+    <value>Windows range {0} dans un dossier qui n'existe plus. Les programmes qui y enregistrent peuvent échouer.</value>
+  </data>
+  <data name="uf.note.onedrive" xml:space="preserve">
+    <value>Pour le déplacer, arrêtez sa sauvegarde dans OneDrive : Paramètres &gt; Synchroniser et sauvegarder &gt; Gérer la sauvegarde.</value>
+  </data>
+  <data name="uf.note.network" xml:space="preserve">
+    <value>Modifiez-le avec les outils fournis par votre organisation.</value>
+  </data>
+  <data name="uf.up_to_date" xml:space="preserve">
+    <value>Tous les changements sont appliqués</value>
+  </data>
+  <data name="uf.nothing_to_apply" xml:space="preserve">
+    <value>Rien à appliquer</value>
+  </data>
 </root>

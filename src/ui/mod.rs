@@ -44,7 +44,9 @@ mod test_support;
 mod tweaks_tab;
 mod user_folders_confirm;
 mod user_folders_jobs;
+mod user_folders_rows;
 mod user_folders_state;
+mod user_folders_tab;
 mod visual_effects_state;
 mod visual_effects_tab;
 
@@ -294,12 +296,13 @@ pub(crate) enum ActiveTab {
     VisualEffects,
     RegionFormats,
     AccessibilityKeys,
+    UserFolders,
 }
 
 impl ActiveTab {
     /// Every page that can be opened, in navigation order (the tests walk it).
     #[cfg(test)]
-    pub(crate) const ALL: [ActiveTab; 14] = [
+    pub(crate) const ALL: [ActiveTab; 15] = [
         ActiveTab::Home,
         ActiveTab::Associations,
         ActiveTab::Tweaks,
@@ -311,6 +314,7 @@ impl ActiveTab {
         ActiveTab::VisualEffects,
         ActiveTab::RegionFormats,
         ActiveTab::AccessibilityKeys,
+        ActiveTab::UserFolders,
         ActiveTab::Gallery,
         ActiveTab::History,
         ActiveTab::Settings,
@@ -330,6 +334,7 @@ impl ActiveTab {
             ActiveTab::VisualEffects => Some("Visual effects"),
             ActiveTab::RegionFormats => Some("Region formats"),
             ActiveTab::AccessibilityKeys => Some("Accessibility keys"),
+            ActiveTab::UserFolders => Some("User folders"),
             ActiveTab::Home | ActiveTab::Gallery | ActiveTab::History | ActiveTab::Settings => None,
         }
     }
@@ -349,6 +354,7 @@ impl ActiveTab {
                 | ActiveTab::VisualEffects
                 | ActiveTab::RegionFormats
                 | ActiveTab::AccessibilityKeys
+                | ActiveTab::UserFolders
         )
     }
 }
@@ -550,6 +556,8 @@ pub struct WinTuneApp {
     uf_scan_needed: bool,
     /// Folder choices not applied yet, each with its check.
     uf_pending: BTreeMap<UfId, UfPending>,
+    /// Filter typed in the User folders page (titles).
+    uf_search: String,
     tr: Tr,
     /// The theme actually shown this frame (Light or Dark, never System):
     /// what the old palette helpers receive.
@@ -736,6 +744,7 @@ impl WinTuneApp {
             uf_scan_job: None,
             uf_scan_needed: false,
             uf_pending: BTreeMap::new(),
+            uf_search: String::new(),
             tr,
             ui_theme,
             focus_search: false,
@@ -794,6 +803,7 @@ impl WinTuneApp {
             ActiveTab::VisualEffects => self.show_visual_effects_tab(ctx),
             ActiveTab::RegionFormats => self.show_region_formats_tab(ctx),
             ActiveTab::AccessibilityKeys => self.show_accessibility_keys_tab(ctx),
+            ActiveTab::UserFolders => self.show_user_folders_tab(ctx),
         }
 
         self.toasts.show(ctx, &self.tr.t("toast.clear_all"));

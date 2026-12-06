@@ -212,6 +212,7 @@ impl WinTuneApp {
             ActiveTab::VisualEffects => tr.t("nav.visual_effects"),
             ActiveTab::RegionFormats => tr.t("nav.region_formats"),
             ActiveTab::AccessibilityKeys => tr.t("nav.accessibility_keys"),
+            ActiveTab::UserFolders => tr.t("nav.user_folders"),
             _ => tr.t("nav.context_menu"),
         };
         let history = &self.history;

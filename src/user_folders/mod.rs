@@ -8,9 +8,12 @@
 mod backend;
 mod catalog;
 mod facts;
+#[cfg(test)]
+mod fake;
 mod issues;
 mod paths;
 mod policy;
+mod store;
 mod validate;
 
 pub use backend::*;
@@ -19,4 +22,5 @@ pub use facts::*;
 pub use issues::*;
 pub use paths::*;
 pub use policy::*;
+pub use store::*;
 pub use validate::*;

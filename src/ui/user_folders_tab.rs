@@ -191,7 +191,14 @@ impl WinTuneApp {
         let tr = self.tr;
         let mut pills = Vec::new();
         if self.uf_pending.contains_key(&id) {
-            pills.push((tr.t("uf.pill.not_applied"), PillKind::Accent));
+            // Red when the choice breaks a rule: Apply's reason says
+            // "Fix the folders marked in red first".
+            let kind = if self.uf_row_rule(id).is_some() {
+                PillKind::Danger
+            } else {
+                PillKind::Accent
+            };
+            pills.push((tr.t("uf.pill.not_applied"), kind));
         }
         if self.uf_live_missing(id) {
             pills.push((tr.t("uf.pill.missing"), PillKind::Warning));
@@ -480,6 +487,26 @@ mod tests {
         let label = app.tr.t("tweaks.discard");
         click_text(&mut app, &ctx, &label);
         assert!(app.uf_pending.is_empty());
+    }
+
+    /// "Fix the folders marked in red first": an invalid choice's pill is
+    /// red, a valid one's stays the accent.
+    #[test]
+    fn an_invalid_choice_has_a_red_pill() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = page_app(&fx, &ctx);
+        fx.fake_folders().add_dir(r"D:\Dl");
+        app.set_uf_wanted(Downloads, UfChoice::Folder(r"D:\Dl".into()));
+        app.set_uf_wanted(Music, UfChoice::Folder(r"\\srv\m".into()));
+        assert_eq!(app.uf_row_rule(Music), Some(UfRule::NetworkPath));
+        let not_applied = app.tr.t("uf.pill.not_applied");
+
+        assert_eq!(
+            app.uf_pills(Downloads),
+            [(not_applied.clone(), kit::PillKind::Accent)]
+        );
+        assert_eq!(app.uf_pills(Music), [(not_applied, kit::PillKind::Danger)]);
     }
 
     #[test]

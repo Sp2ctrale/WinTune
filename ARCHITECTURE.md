@@ -826,8 +826,9 @@ net and the two policy values. It never moves, copies or deletes a file.
 - **User folders modules.** `user_folders_tab.rs` draws the page (a `SettingRow`
   for each of the six folders with its current path, a `Change...` button that
   opens the folder picker, the `...` menu with Restore original, Windows default,
-  Open folder and Open old folder, a state pill, one note line per row, and the
-  account, policy and lock banners); `user_folders_rows.rs` builds the row
+  Open folder and Open old folder, a state pill, one note line per row, the
+  account banner that replaces the folder list, and the policy warning above
+  the rows, which stay visible but read-only); `user_folders_rows.rs` builds the row
   models. The note line shows, in order, the first that applies: the lock note,
   the pending "Now: ..." with its rule, "Folder missing", then "Files already in
   the old folder stay there". An invalid choice has a red "Not applied" pill.

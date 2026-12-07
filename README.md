@@ -569,9 +569,10 @@ picker. Nothing is applied until you press **Apply**.
   breaks a rule shows a red **Not applied** pill and the reason, and blocks Apply.
 - **Locks and banners.** A folder that OneDrive backs up or that sits on a
   network location is locked and cannot be changed: its row says why. A folder
-  that no longer exists shows **Folder missing**. A banner replaces the page when
-  WinTune runs as another account than the one signed in, when your organization
-  forbids changing these folders, or when WinTune cannot read that policy.
+  that no longer exists shows **Folder missing**. When WinTune runs as another
+  account than the one signed in, a banner replaces the folder list. When your
+  organization forbids changing these folders, or WinTune cannot read that policy,
+  a warning shows above the rows, which stay visible but read-only.
 - **The confirmation.** Apply lists each change as old path, an arrow, new path,
   then says that files stay in the old folders, that open programs may keep using
   them, and, for Desktop, that your desktop will show the new folder.

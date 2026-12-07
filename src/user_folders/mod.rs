@@ -37,6 +37,10 @@ pub use validate::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_ProgramFiles,
+        FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData, FOLDERID_SkyDrive, FOLDERID_Windows,
+    };
 
     /// The `## User folders` section of `doc`, up to the next `## ` heading:
     /// other sections name `User Shell Folders` values and backup files too.
@@ -53,9 +57,10 @@ mod tests {
 
     /// Whether the User folders section of `doc` names every folder id, its
     /// GUID in braces and upper case, its `User Shell Folders` value name,
-    /// the two registry keys of the `.reg` net, the store file, the three
-    /// API names, the flag, the two policy values and the pre-merge
-    /// checklist. The first missing text, if any.
+    /// the eight place GUIDs, the two registry keys of the `.reg` net, the
+    /// four flags, the store file, the three API names, the two policy
+    /// values, the pre-merge checklist title and its items 1 to 16. The first
+    /// missing text, if any.
     fn first_missing(doc: &str) -> Option<String> {
         let section = uf_section(doc);
         let mut wanted: Vec<String> = UfId::ALL
@@ -64,9 +69,26 @@ mod tests {
             .collect();
         wanted.extend(UfId::ALL.iter().map(|id| guid_string(&id.guid())));
         wanted.extend(UfId::ALL.iter().map(|id| format!("`{}`", id.value_name())));
+        wanted.extend(
+            [
+                &FOLDERID_Profile,
+                &FOLDERID_Windows,
+                &FOLDERID_ProgramFiles,
+                &FOLDERID_ProgramFilesX86,
+                &FOLDERID_ProgramData,
+                &FOLDERID_RoamingAppData,
+                &FOLDERID_LocalAppData,
+                &FOLDERID_SkyDrive,
+            ]
+            .map(guid_string),
+        );
         wanted.push(format!("`HKCU\\{USER_SHELL_FOLDERS_KEY}`"));
         wanted.push(format!("`HKCU\\{SHELL_FOLDERS_KEY}`"));
         for text in [
+            "`KF_FLAG_DONT_VERIFY`",
+            "`KF_FLAG_NOT_PARENT_RELATIVE`",
+            "`KF_FLAG_CREATE`",
+            "`KF_FLAG_DONT_UNEXPAND`",
             "`user-folders-backups.json`",
             "`SHSetKnownFolderPath`",
             "`SHGetKnownFolderPath`",
@@ -77,6 +99,7 @@ mod tests {
         ] {
             wanted.push(text.to_string());
         }
+        wanted.extend((1..=16).map(|n| format!("- [ ] {n}.")));
         wanted
             .into_iter()
             .find(|text| !section.contains(text.as_str()))

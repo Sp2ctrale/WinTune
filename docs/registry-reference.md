@@ -1766,9 +1766,9 @@ Windows uses. Files already in the old folder stay where they are, and WinTune
 says so wherever a change is shown. The one folder Windows may create is the
 folder's own Windows default inside the profile.
 
-The engine (`src/user_folders/`) is complete and tested. The page, its History and
-Home entries and its translations are not built yet, so nothing in the app calls
-the engine until they are.
+The engine (`src/user_folders/`) is complete and tested. The page, its History,
+Saved originals and Home entries and its translations are built, and the app
+calls the engine through them.
 
 Pages on Microsoft Learn are named in the Evidence table by their full URL.
 DOCUMENTED means a Learn page says it, OBSERVED means it was seen in the
@@ -1893,7 +1893,10 @@ net holds.
 Move (KFM) can take over, and the ones `KFMBlockOptOut` names. The on-disk
 folder names are the English ones whatever the Windows language; Explorer shows a
 localized name from the folder's `desktop.ini` (OBSERVED). A catalog test pins
-each GUID against its windows-sys constant, and a drift test against this section.
+each GUID against its windows-sys constant. A drift test reads only this section
+and pins the six ids, their GUIDs and `User Shell Folders` value names, the eight
+place GUIDs, the two `.reg` keys, the four `KF_FLAG_*` names, the store file, the
+API and policy names, and checklist items 1 to 16.
 
 Also read, never written (DOCUMENTED, E4):
 
@@ -2022,6 +2025,8 @@ still restores the others.
 
 1. The account check and the policy, as Apply (whole refusal).
 2. A fresh read of all six folders and of the places (whole refusal on a failure).
+   Every one of the six live paths is probed, not only the stored ones, so a
+   junction on a folder WinTune never touched is seen by the overlap rule.
 3. For each stored id, in catalog order, one by one. A problem on one id is reported
    while the others are still restored: `UnknownSetting` (an id this version does
    not know), `NoOriginal`, a lock (`ManagedByOneDrive`, `ManagedNetwork`), an
@@ -2036,11 +2041,16 @@ putting it back is not a new choice. It is checked for:
 
 - **Its form.** The stored string goes through the same normalization first. A UNC
   path is refused as `NetworkPath` and a relative path as `NotAbsolute`, and
-  neither is ever probed. So a hand-edited original is refused only when it is
-  malformed (UNC, relative, a device path) or on a drive that is neither fixed
-  nor removable (below); one that names an existing local folder is restored as
-  written. The backup store is trusted like every other WinTune store under
-  `%ProgramData%\Wintune`.
+  neither is ever probed. The backup store is trusted like every other WinTune
+  store under `%ProgramData%\Wintune`, so a stored original is refused only for
+  one of these reasons, and one that passes them all is restored as written:
+  - a malformed form (UNC, relative, a device path);
+  - a drive that is neither fixed nor removable (below);
+  - `OriginalMissing` (below);
+  - `Unreadable`, when the probe fails with a code (below);
+  - an overlap (rule 5, both forms, against the current location of every one of
+    the six folders, junctions included; below);
+  - a lock (Locks, above).
 - **Its drive.** An original on a fixed or a removable drive (a USB disk, an SD
   card) is probed and checked like any other. An original on any other drive
   (network, CD-ROM, RAM disk, unknown, no root) is refused as `NotFixedDrive`,
@@ -2074,6 +2084,18 @@ removable is refused (`NotFixedDrive`) instead of being written unchecked.
 overlap rule, as `InsideOther`, whose text names the other folder: the risk Learn
 describes (E12) outweighs "not a new choice". To get such a folder back, put the
 other folder somewhere that does not contain it first.
+
+**The swap-back case on the page.** When a folder's original is another folder's
+current location, the engine refuses it by the overlap rule. The page says so
+before the click: **Restore original** is disabled in the row's menu with the
+reason (`uf.restore_blocked`), and the restore confirmation, which History's
+**Restore all** also shows, has a line that explains it
+(`uf.confirm.restore_blocked`). The engine is unchanged and stays the authority.
+
+**A folder missing on removable media.** A folder that was deleted from an SD card
+or a USB disk (a removable drive) shows **Folder missing**. The probe looks past
+the drive type on a removable drive, so the missing folder is seen; it does not
+stop at the drive type as it does on a network drive.
 
 ### The store
 
@@ -2183,9 +2205,8 @@ probes temp folders. No test calls a real SET or the create GET, and nothing was
 changed through WinTune and then looked at in Explorer. The owner runs this on a
 real PC and records each result next to its item. Items 1 to 15 are the design's
 list; item 16 was added with the engine, because the CI runner has no OneDrive.
-Items 4 and 16 need only the engine and can be run as soon as it is merged.
-Items 1 to 3 and 5 to 15 need the User folders page, which is not built yet: they
-are run before the page is merged.
+Items 4 and 16 need only the engine and can be run now. Items 1 to 3 and 5 to 15
+need the User folders page and are run before this PR is merged.
 
 - [ ] 1. Change Downloads to `D:\Test`, Apply: the readback matches (no Mismatch);
   Explorer's Downloads (navigation pane and Quick access) opens `D:\Test`.

@@ -207,6 +207,8 @@ enum Extra {
     Toast,
     /// A confirmation dialog open (History's "Restore all" of associations).
     Confirm,
+    /// User folders: the Apply confirmation open (Desktop changed).
+    UserFoldersConfirm,
 }
 
 #[derive(Clone, Debug)]
@@ -232,6 +234,7 @@ fn slug(page: ActiveTab) -> &'static str {
         ActiveTab::VisualEffects => "visual-effects",
         ActiveTab::RegionFormats => "region-formats",
         ActiveTab::AccessibilityKeys => "accessibility-keys",
+        ActiveTab::UserFolders => "user-folders",
         ActiveTab::Gallery => "icons",
         ActiveTab::History => "history",
         ActiveTab::Settings => "settings",
@@ -295,6 +298,14 @@ fn scenarios() -> Vec<Shot> {
             WINDOW_SIZE,
             Extra::Confirm,
         ),
+        shot(
+            ActiveTab::UserFolders,
+            "en-light-user-folders-confirm",
+            light,
+            "en",
+            WINDOW_SIZE,
+            Extra::UserFoldersConfirm,
+        ),
         // Must stay last: egui shares the scroll state of the central panel's
         // ScrollAreas, so any shot after this one would open scrolled down.
         shot(
@@ -331,6 +342,8 @@ fn busy(app: &WinTuneApp) -> bool {
         || app.rf_scan_job.is_some()
         || app.ak_scan_needed
         || app.ak_scan_job.is_some()
+        || app.uf_scan_needed
+        || app.uf_scan_job.is_some()
 }
 
 /// Icon names of the fixture (one per rule, plus a few for the Icons page).
@@ -356,6 +369,7 @@ fn seed(fx: &TempIcons) -> AppConfig {
     use crate::context_menu::{MenuEntry, Place, ProgramChoice};
     use crate::mouse_keyboard::{SettingId, SettingValue as MkValue, Wanted};
     use crate::region_formats::RegionId;
+    use crate::user_folders::{FoldersApi, UfChoice, UfId};
     use crate::visual_effects::{EffectId, SettingValue as VeValue};
 
     let ctx = egui::Context::default();
@@ -595,8 +609,41 @@ fn seed(fx: &TempIcons) -> AppConfig {
     app.start_ak_apply(&ctx);
     run_until_idle(&mut app, &ctx);
 
+    // User folders (spec 7.3): Downloads moved through an apply, so History
+    // has its original. Scanned first: before a scan every row is locked
+    // and nothing applies.
+    let folders = fx.fake_folders();
+    app.request_uf_scan();
+    run_until_uf_scanned(&mut app, &ctx);
+    folders.add_dir(r"D:\Downloads");
+    app.set_uf_wanted(UfId::Downloads, UfChoice::Folder(r"D:\Downloads".into()));
+    app.start_uf_apply(&ctx);
+    app.resolve_confirm(&ctx, true);
+    run_until_idle(&mut app, &ctx);
+    // A seed that silently did nothing must fail loudly.
+    assert_eq!(
+        app.uf_store
+            .original(&app.env.user_label, UfId::Downloads.key())
+            .map(String::as_str),
+        Some(r"C:\Users\Demo\Downloads"),
+        "user folders not applied: {}",
+        app.last_notice()
+    );
+    // Then, for the page: Pictures kept in OneDrive (locked, its folder
+    // there), Videos in a folder that no longer exists, and two folders a
+    // choice can point to.
+    let in_onedrive = r"C:\Users\Demo\OneDrive\Pictures";
+    folders.add_dir(in_onedrive);
+    folders.put(UfId::Pictures, in_onedrive);
+    let mut places = folders.places().expect("the fake's places");
+    places.onedrive = vec![r"C:\Users\Demo\OneDrive".into()];
+    folders.set_places(Ok(places));
+    folders.put(UfId::Videos, r"E:\Videos");
+    folders.add_dir(r"D:\Documents");
+    folders.add_dir(r"D:\Desktop");
+
     assert!(
-        app.history.len() >= 8,
+        app.history.len() >= 9,
         "History has {} entries: {}",
         app.history.len(),
         app.last_notice()
@@ -621,6 +668,7 @@ fn add_pending_changes(app: &mut WinTuneApp) {
     use crate::accessibility_keys::{AkId, AkValue};
     use crate::mouse_keyboard::{SettingId, SettingValue as MkValue, Wanted};
     use crate::region_formats::RegionId;
+    use crate::user_folders::{UfChoice, UfId};
     use crate::visual_effects::{EffectId, SettingValue as VeValue};
 
     for id in ["hide_recent_files", "compact_mode", "start_more_pins"] {
@@ -645,6 +693,7 @@ fn add_pending_changes(app: &mut WinTuneApp) {
     app.set_ve_wanted(EffectId::TooltipFade, VeValue::Flag(false));
     app.set_rf_wanted(RegionId::ShortTime, "H:mm".into());
     app.set_ak_wanted(AkId::ToggleShortcut, AkValue::Flag(false));
+    app.set_uf_wanted(UfId::Documents, UfChoice::Folder(r"D:\Documents".into()));
 }
 
 #[derive(Default)]
@@ -853,6 +902,7 @@ impl Driver {
     fn setup(&mut self, ctx: &egui::Context, shot: &Shot) {
         use crate::accessibility_keys::{AkId, AkValue};
         use crate::region_formats::RegionId;
+        use crate::user_folders::{UfChoice, UfId};
         self.scroll = if shot.extra == Extra::ScrolledToEnd {
             Scroll::Waiting
         } else {
@@ -861,6 +911,7 @@ impl Driver {
         let app = &mut self.app;
         app.pending_confirm = None;
         app.ak_pending.remove(&AkId::FilterKeys);
+        app.uf_pending.remove(&UfId::Desktop);
         app.toasts = kit::Toasts::default();
         app.rf_custom_open.remove(&RegionId::LongDate);
         app.rf_pending.remove(&RegionId::LongDate);
@@ -895,6 +946,13 @@ impl Driver {
             }
             Extra::Confirm => {
                 app.request_restore_all_rules();
+                if app.pending_confirm.is_none() {
+                    self.note(format!("{}: no confirmation opened", shot.file));
+                }
+            }
+            Extra::UserFoldersConfirm => {
+                app.set_uf_wanted(UfId::Desktop, UfChoice::Folder(r"D:\Desktop".into()));
+                app.start_uf_apply(ctx);
                 if app.pending_confirm.is_none() {
                     self.note(format!("{}: no confirmation opened", shot.file));
                 }
@@ -983,6 +1041,31 @@ fn the_scenarios_include_the_filter_keys_confirm() {
     assert_eq!(confirm.len(), 1, "{confirm:?}");
     assert_eq!(confirm[0].extra, Extra::FilterKeysConfirm);
     assert_eq!(confirm[0].page, ActiveTab::AccessibilityKeys);
+}
+
+/// Spec 7.3: the four plain variants of the User folders page, and apart
+/// from them the one Apply confirmation shot.
+#[test]
+fn the_scenarios_include_the_user_folders_confirm() {
+    let shots = scenarios();
+    let plain = shots
+        .iter()
+        .filter(|s| s.page == ActiveTab::UserFolders && s.extra == Extra::Plain)
+        .count();
+    assert_eq!(plain, 4);
+    let confirm: Vec<&Shot> = shots
+        .iter()
+        .filter(|s| {
+            s.file
+                .ends_with("-user-folders-en-light-user-folders-confirm.png")
+        })
+        .collect();
+    assert_eq!(confirm.len(), 1, "{confirm:?}");
+    assert_eq!(confirm[0].extra, Extra::UserFoldersConfirm);
+    assert_eq!(confirm[0].page, ActiveTab::UserFolders);
+    assert_eq!(confirm[0].theme, ThemeMode::Light);
+    assert_eq!(confirm[0].lang, "en");
+    assert_eq!(confirm[0].size, WINDOW_SIZE);
 }
 
 /// One en-light shot of the end of the Accessibility keys page (the Mouse

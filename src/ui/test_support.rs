@@ -8,6 +8,7 @@ use crate::models::AppConfig;
 use crate::mouse_keyboard::{AccountCheck, FakeInput};
 use crate::region_formats::FakeRegion;
 use crate::regsnap::test_support::Sandbox;
+use crate::user_folders::FakeFolders;
 use crate::visual_effects::FakeEffects;
 use eframe::egui::{self, FullOutput, RawInput, ViewportCommand, ViewportEvent, ViewportId};
 use std::fs;
@@ -47,6 +48,13 @@ pub(super) struct TempIcons {
     /// The accessibility keys the app reads and writes (never the real
     /// ones).
     access_keys: Arc<FakeAccessKeys>,
+    /// The user folders the app reads and writes (never the real ones).
+    folders: Arc<FakeFolders>,
+    /// What the folder picker answers (cancelled unless a test sets it);
+    /// no dialog ever opens.
+    picked: Arc<Mutex<Option<PathBuf>>>,
+    /// Where the page asked the picker to start, one entry per pick.
+    pick_starts: Arc<Mutex<Vec<Option<PathBuf>>>>,
 }
 
 pub(super) const TEST_HIVE: &str = "S-1-5-21-test";
@@ -191,7 +199,31 @@ impl TempIcons {
             },
             access_keys: self.access_keys.clone(),
             ak_store_path: self.dir.join("accessibility-keys-backups.json"),
+            folders: self.folders.clone(),
+            uf_store_path: self.dir.join("user-folders-backups.json"),
+            pick_folder: {
+                let (picked, starts) = (self.picked.clone(), self.pick_starts.clone());
+                Arc::new(move |start: Option<&Path>| {
+                    starts.lock().unwrap().push(start.map(Path::to_path_buf));
+                    picked.lock().unwrap().clone()
+                })
+            },
         }
+    }
+
+    /// The fake behind the app's user folders.
+    pub(super) fn fake_folders(&self) -> &FakeFolders {
+        &self.folders
+    }
+
+    /// What the folder picker answers from now on (`None`: cancelled).
+    pub(super) fn set_picked(&self, folder: Option<PathBuf>) {
+        *self.picked.lock().unwrap() = folder;
+    }
+
+    /// Where each pick so far asked the picker to start.
+    pub(super) fn pick_starts(&self) -> Vec<Option<PathBuf>> {
+        self.pick_starts.lock().unwrap().clone()
     }
 
     /// The fake behind the app's accessibility keys.
@@ -286,6 +318,9 @@ impl TempIcons {
             settings_open_result: Arc::new(AtomicBool::new(true)),
             account: Arc::new(Mutex::new(AccountCheck::Same)),
             access_keys: Arc::new(FakeAccessKeys::new()),
+            folders: Arc::new(FakeFolders::new()),
+            picked: Arc::default(),
+            pick_starts: Arc::default(),
         }
     }
 
@@ -586,6 +621,19 @@ pub(super) fn run_until_ak_scanned(app: &mut WinTuneApp, ctx: &egui::Context) {
     assert!(
         !app.ak_scan_needed && app.ak_scan_job.is_none(),
         "the accessibility keys scan never finished"
+    );
+}
+
+/// Runs frames until no user folders scan is pending or running.
+pub(super) fn run_until_uf_scanned(app: &mut WinTuneApp, ctx: &egui::Context) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while (app.uf_scan_needed || app.uf_scan_job.is_some()) && Instant::now() < deadline {
+        frame(app, ctx, RawInput::default());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !app.uf_scan_needed && app.uf_scan_job.is_none(),
+        "the user folders scan never finished"
     );
 }
 

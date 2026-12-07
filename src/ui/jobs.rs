@@ -2,6 +2,7 @@
 //! worker thread and applies their outcome once they finish.
 
 use super::environment_state::{EnvPending, VarKey};
+use super::user_folders_jobs::UfOutcome;
 use super::{kit::ToastKind, ReportKind, WinTuneApp};
 use crate::accessibility_keys::{
     apply_accessibility_keys, restore_accessibility_keys, AccessKeysApi, AkBackupStore, AkId,
@@ -170,6 +171,11 @@ pub(super) enum RunningJob {
         job: BackgroundJob<AkOutcome>,
         restore: bool,
     },
+    /// A user folders job: apply the pending choices, or restore originals.
+    UserFolders {
+        job: BackgroundJob<UfOutcome>,
+        restore: bool,
+    },
 }
 
 impl RunningJob {
@@ -186,6 +192,7 @@ impl RunningJob {
             RunningJob::VisualEffects { job, .. } => job.title(),
             RunningJob::RegionFormats { job, .. } => job.title(),
             RunningJob::AccessibilityKeys { job, .. } => job.title(),
+            RunningJob::UserFolders { job, .. } => job.title(),
         }
     }
 
@@ -211,6 +218,8 @@ impl RunningJob {
             RunningJob::RegionFormats { .. } => "job.apply_region_formats",
             RunningJob::AccessibilityKeys { restore: true, .. } => "job.restore_accessibility_keys",
             RunningJob::AccessibilityKeys { .. } => "job.apply_accessibility_keys",
+            RunningJob::UserFolders { restore: true, .. } => "job.restore_user_folders",
+            RunningJob::UserFolders { .. } => "job.apply_user_folders",
         }
     }
 
@@ -236,6 +245,8 @@ impl RunningJob {
             "job.restore_region_formats" => "job.name.restore_region_formats",
             "job.apply_accessibility_keys" => "job.name.apply_accessibility_keys",
             "job.restore_accessibility_keys" => "job.name.restore_accessibility_keys",
+            "job.apply_user_folders" => "job.name.apply_user_folders",
+            "job.restore_user_folders" => "job.name.restore_user_folders",
             _ => "job.name.apply_tweaks",
         }
     }
@@ -271,6 +282,8 @@ impl RunningJob {
                 Some(("Accessibility keys", "Restore"))
             }
             RunningJob::AccessibilityKeys { .. } => Some(("Accessibility keys", "Apply")),
+            RunningJob::UserFolders { restore: true, .. } => Some(("User folders", "Restore")),
+            RunningJob::UserFolders { .. } => Some(("User folders", "Apply")),
             RunningJob::BuildPak(_) => None,
         }
     }
@@ -288,11 +301,12 @@ impl RunningJob {
             RunningJob::VisualEffects { job, .. } => job.progress(),
             RunningJob::RegionFormats { job, .. } => job.progress(),
             RunningJob::AccessibilityKeys { job, .. } => job.progress(),
+            RunningJob::UserFolders { job, .. } => job.progress(),
         }
     }
 }
 
-fn repaint(ctx: &egui::Context) -> impl Fn() + Send + Sync + 'static {
+pub(super) fn repaint(ctx: &egui::Context) -> impl Fn() + Send + Sync + 'static {
     let ctx = ctx.clone();
     move || ctx.request_repaint()
 }
@@ -706,6 +720,11 @@ impl WinTuneApp {
                 JobPoll::Finished(outcome) => Finished::AccessibilityKeys(outcome),
                 JobPoll::Panicked(msg) => Finished::Panicked(msg),
             },
+            RunningJob::UserFolders { job, .. } => match job.poll() {
+                JobPoll::Running => return,
+                JobPoll::Finished(outcome) => Finished::UserFolders(outcome),
+                JobPoll::Panicked(msg) => Finished::Panicked(msg),
+            },
         };
         let title = job.title().to_string();
         let title_text = self.tr.t(job.name_key());
@@ -757,6 +776,7 @@ impl WinTuneApp {
             Finished::VisualEffects(outcome) => self.finish_ve_job(outcome),
             Finished::RegionFormats(outcome) => self.finish_rf_job(outcome),
             Finished::AccessibilityKeys(outcome) => self.finish_ak_job(outcome),
+            Finished::UserFolders(outcome) => self.finish_uf_job(outcome),
             Finished::Panicked(msg) => {
                 if let Some((module, action)) = history_label {
                     // It may have written part of its changes: keep a trace.
@@ -780,6 +800,7 @@ impl WinTuneApp {
                 self.reload_ve_store();
                 self.reload_rf_store();
                 self.reload_ak_store();
+                self.reload_uf_store();
             }
         }
         // Any job may have changed the menu (or the snapshots behind it).
@@ -790,6 +811,7 @@ impl WinTuneApp {
         self.request_ve_scan();
         self.request_rf_scan();
         self.request_ak_scan();
+        self.request_uf_scan();
     }
 
     /// Why an environment change cannot start: the unreadable snapshot store
@@ -1623,6 +1645,7 @@ enum Finished {
     VisualEffects(VeOutcome),
     RegionFormats(RfOutcome),
     AccessibilityKeys(AkOutcome),
+    UserFolders(UfOutcome),
     Panicked(String),
 }
 

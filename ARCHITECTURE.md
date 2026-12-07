@@ -33,7 +33,9 @@ the library, so it can be tested without the GUI and without elevation.
 - **Engines**: `associations`, `tweaks`, `context_menu`, `startup` and `environment`. Each one works on
   an injectable target (`AssocTarget`, `TweakTarget`, `MenuTarget`, `StartupTarget`, `EnvTarget`). Production uses the real hives;
   tests point the target at `HKCU\Software\WinTuneTest\<unique>`. `mouse_keyboard`, `visual_effects`, `region_formats` and `accessibility_keys` are the exception: each
-  works on an injectable API trait (`InputApi`, `EffectsApi`, `RegionApi`, `AccessKeysApi`: the Windows settings API, not the registry), and tests use a fake.
+  works on an injectable API trait (`InputApi`, `EffectsApi`, `RegionApi`, `AccessKeysApi`: the Windows settings API, not the registry), and tests use a fake. `user_folders` is a third kind: it works on an injectable
+  `FoldersApi` (the known-folder functions, inside a COM scope) and tests use
+  `FakeFolders`; it writes no registry value either.
 - **`sysparams`**: what those four modules share, and nothing more: `SettingValue`
   and `Shape`, `ApiError` and the raw `SystemParametersInfoW` GET and SET
   executor (the value in `uiParam`, in `pvParam`, an array in `pvParam`, or an
@@ -65,6 +67,7 @@ the library, so it can be tested without the GUI and without elevation.
 | `visual-effects-backups.json` | `visual_effects` | Same rule and the same shared type (`sysparams::SpiBackupStore`) as `mouse-keyboard-backups.json`. Snapshots are keyed by user, then by effect id, as `{ timestamp, value }` plus an optional `companion_of` (the master's id), left out of the JSON when empty so the Mouse & keyboard file stays byte-identical |
 | `region-formats-backups.json` | `region_formats` | Same rule as `mouse-keyboard-backups.json`: unreadable blocks Apply and Restore. Read and written through `sysparams::SnapshotStore<RegionOriginal>` (`RfBackupStore`). Snapshots are keyed by user, then by format id, as `{ timestamp, value: { value, locale } }`: the text `GetLocaleInfoEx` returned and the regional format's name (`fr-FR`) at snapshot time. No `companion_of` |
 | `accessibility-keys-backups.json` | `accessibility_keys` | Same rule as `mouse-keyboard-backups.json`: unreadable blocks Apply and Restore. Read and written through `sysparams::SnapshotStore<AkValue>` (`AkBackupStore`). Snapshots are keyed by user, then by setting id, as `{ timestamp, value: { kind, data } }`: `Flag` with a boolean or `Number` with an integer. No `companion_of` |
+| `user-folders-backups.json` | `user_folders` | Same rule as `mouse-keyboard-backups.json`: unreadable blocks Apply and Restore. Read and written through `sysparams::SnapshotStore<String>` (`UfBackupStore`). Snapshots are keyed by user, then by folder id, as `{ timestamp, value }` where `value` is the original path as a string |
 | `history.jsonl` | `history` | Append-only. A damaged line is skipped, never fatal |
 | `reg-backups\*.reg` | engines | A `.reg` safety net written before each apply |
 
@@ -648,6 +651,88 @@ only, for the `.reg` net. Every SET runs on the job worker thread, always with
 - **Page** (`ui/accessibility_keys_tab.rs`, `ui/accessibility_keys_state.rs`):
   see the UI section.
 
+## User folders engine
+
+`user_folders` (`src/user_folders/`) reads and changes where Windows keeps six
+folders of the signed-in user (Desktop, Documents, Downloads, Music, Pictures,
+Videos) through `SHGetKnownFolderPath` and `SHSetKnownFolderPath`. It never writes
+`User Shell Folders` or `Shell Folders`: the registry is read only, for the `.reg`
+net and the two policy values. It never moves, copies or deletes a file.
+
+- **Catalog** (`catalog.rs`): pure. `UfId` (six ids in catalog order, which is
+  also the write order; `key()` joins row, pending choice, store and History;
+  `guid()`, `value_name()` and `default_leaf()`), and the `KF_FLAG_*` values. Tests
+  pin each GUID and flag against its windows-sys constant. The same file holds
+  the eight place GUIDs the rules compare with.
+- **Paths** (`paths.rs`): pure. `normalize_path` gives the accepted form (the one
+  that is written, shown and compared), `path_key` the case-insensitive key,
+  `same_path` and `is_inside` the comparisons, and `MAX_PATH_UNITS` (259) the
+  length limit that the English and translated texts both read.
+- **Validation** (`validate.rs`): pure, on facts. `check_target` runs the rules in
+  order (empty, not absolute, network, relative parts, trailing space or dot,
+  too long, unreadable, not a fixed drive, missing, not a folder, drive root,
+  overlap, profile, system location, OneDrive), `check_overlap` the overlap rule
+  on both forms, and `lock_of` the locks. `PathFacts` (`facts.rs`) is what a probe
+  saw: kind, drive type, volume root and final form.
+- **Backend and COM scope** (`backend.rs`): the `FoldersApi` trait (`get`,
+  `get_default`, `set`, `create_current`, `places`, `policy`, `probe`).
+  `ShellFolders` is the real one, only in `AppEnv::system`. Every known-folder call
+  runs inside a `ComScope`: `CoInitializeEx` multithreaded, balanced by
+  `CoUninitialize` only when it succeeded, and `RPC_E_CHANGED_MODE` accepted as
+  already initialized. The returned path is always freed with `CoTaskMemFree`.
+  `probe_path` reads the drive type first and goes further only on a fixed or a
+  removable drive, so a mapped network drive cannot stall WinTune and a folder
+  deleted from an SD card still reads as missing. `FakeFolders` (tests only) holds
+  a path and a default per folder, a directory table, a call log and switches to
+  fail a call or keep another path.
+- **Scan** (`scan_user_folders`): per folder the live path, the default and the
+  probes of the live path, the default and the stored original; then the places,
+  the policy and the account. Never a SET and never a create. `UfScan::lock`
+  turns a probed live path and the policy into `UfLock`.
+- **`pending.rs`**: pure. The page's own validation, for display only. It calls
+  the engine's `check_target` and `check_overlap` on the scan's facts, so page and
+  engine cannot disagree on a rule. `resolve_pending` resolves one choice into a
+  `UfPending` (the UI state's `uf_changes()` builds the changes), `pending_rules` gives the rule a choice breaks (an unreadable place
+  makes every choice `Unreadable`), `is_default_choice` tells a choice equal to the
+  Windows default, and `restore_blocker` the folder that stands in the way of an
+  original. The engine stays the authority.
+- **Apply** (`apply_user_folders`, with `steps.rs`): `steps.rs` holds what Apply
+  and Restore share: `UfOptions`, `UfReport`, the account and policy gate, the
+  fresh reads, `probe_live`, one SET with its readback, and the forget-and-save.
+  Apply runs in the order of the registry reference: account and policy, a fresh
+  read of all six folders and the places, the Windows defaults, the probes, the
+  locks and rules (any problem refuses the whole Apply), the snapshots on first
+  touch, the store and the `.reg` (a failure puts the store back and applies
+  nothing), then one SET per folder, with the create GET only for a Windows
+  default target, and a readback. `probe_live` probes every live path in a local
+  form (a network path gets no probe), not only the touched ones, so a junction on an untouched folder is seen by the overlap
+  rule. A failed SET, create or readback is reported and the next folder is still
+  written. A snapshot whose readback equals its original is forgotten.
+- **Restore** (`restore.rs`, `restore_user_folders`): the same gate and fresh
+  reads and the same `probe_live`, then per stored id: an unknown id, a missing
+  original, a lock, an original that no longer qualifies (a bad form, a drive
+  that is neither fixed nor removable, `OriginalMissing`, `Unreadable`) or an
+  overlap is reported and the others are still restored. The stored path is set
+  as saved, read back, and the snapshot dropped only on a match. No `.reg`. The
+  swap-back case (an original that is another folder's current location) is
+  refused by the overlap rule; the engine is unchanged and the page explains it.
+- **Locks**: `DisablePersonalDirChange` (policy, HKCU) blocks every Apply and
+  Restore; a live path inside OneDrive (`ManagedByOneDrive`, by policy when
+  `KFMBlockOptOut` is set for a KFM folder) or on a network location
+  (`ManagedNetwork`) locks that row. The page takes no pending choice for a locked
+  row.
+- **Store** (`store.rs`): `UfBackupStore` (`SnapshotStore<String>`) saved through
+  `persist`; `export_user_folders` writes the `.reg` net, the values directly in
+  the two keys, read only, never imported by WinTune.
+- **Drift test** (`mod.rs`): `registry-reference.md`'s `## User folders` section
+  names every id, GUID and `User Shell Folders` value name, the eight place
+  GUIDs, the two registry keys, the four `KF_FLAG_*` names, the store file, the
+  API and policy names, the pre-merge checklist heading and its items 1 to 16. It
+  reads only that section, with LF or CRLF endings.
+- **Page** (`ui/user_folders_tab.rs`, `user_folders_rows.rs`,
+  `user_folders_state.rs`, `user_folders_jobs.rs`, `user_folders_confirm.rs`): see
+  the UI section.
+
 ## Safety model (every module that writes to the registry)
 
 1. **Validate.** Values that would hit the wrong place are refused: path
@@ -667,11 +752,11 @@ only, for the `.reg` net. Every SET runs on the job worker thread, always with
 - **The frame** (`ui/shell.rs`). A grouped navigation on the left, one page
   in the middle, and two kinds of notice: toasts for results and a progress
   bar while a job runs. The pages are Home, File associations, Explorer &
-  Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Accessibility keys, Icons, History and Settings. Home (`home.rs`) shows one tile per
+  Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Accessibility keys, User folders, Icons, History and Settings. Home (`home.rs`) shows one tile per
   module (the Startup apps tile reads "{n} apps, {m} turned off", counting
   every item that is not On; the Environment variables tile reads "{n} variables, {m} folders in Path",
   counting `Path` among the variables; the Mouse & keyboard tile reads "{n} settings changed by WinTune",
-  this user's snapshot count; the Visual effects tile reads "{n} effects changed by WinTune", the same count with the master's companions left out; the Region formats tile reads "{n} formats changed by WinTune", this user's snapshot count; the Accessibility keys tile reads "{n} accessibility settings changed by WinTune", the same count), a drift banner and the recent operations. Settings (`settings.rs`)
+  this user's snapshot count; the Visual effects tile reads "{n} effects changed by WinTune", the same count with the master's companions left out; the Region formats tile reads "{n} formats changed by WinTune", this user's snapshot count; the Accessibility keys tile reads "{n} accessibility settings changed by WinTune", the same count; the User folders tile reads "{n} folders changed by WinTune", this user's snapshot count), a drift banner and the recent operations. Settings (`settings.rs`)
   and History (`history_panel.rs`) are pages too. `config.json` is saved by `autosave.rs`
   one second after the last edit, and always before the window closes.
 - **`open_page` is the single entry** for switching page. It reloads the
@@ -738,6 +823,23 @@ only, for the `.reg` net. Every SET runs on the job worker thread, always with
   Mouse & keyboard Filter Keys note has an "Open Accessibility keys" action that
   goes through `open_page`. After an Accessibility keys job the Mouse &
   keyboard scan is requested again. Nav icon `E776`.
+- **User folders modules.** `user_folders_tab.rs` draws the page (a `SettingRow`
+  for each of the six folders with its current path, a `Change...` button that
+  opens the folder picker, the `...` menu with Restore original, Windows default,
+  Open folder and Open old folder, a state pill, one note line per row, the
+  account banner that replaces the folder list, and the policy warning above
+  the rows, which stay visible but read-only); `user_folders_rows.rs` builds the row
+  models. The note line shows, in order, the first that applies: the lock note,
+  the pending "Now: ..." with its rule, "Folder missing", then "Files already in
+  the old folder stay there". An invalid choice has a red "Not applied" pill.
+  `user_folders_state.rs` holds the scan job and the pending choices (a locked row
+  takes no choice, and a scan drops its pending entry), `user_folders_jobs.rs` the
+  Apply and Restore jobs, and `user_folders_confirm.rs` the confirmation dialogs
+  (old to new lines, the files and Desktop sentences, and the swap-back line).
+  `jobs.rs` and `confirm.rs` only gain variants and dispatch arms.
+  **Restore original** is disabled with the reason when another folder is in the
+  way. `history_panel.rs` and `originals.rs` add the History filter chip and the
+  Saved originals group. Nav icon `E8F1`.
 - **One file per page.** The two tweak tabs share `tweaks_tab.rs`, and each
   shows its own `TweakGroup`s. They are kit pages: a section per group, a
   `SettingRow` per tweak with its state pill, and a `…` menu on rows that

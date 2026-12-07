@@ -42,6 +42,11 @@ mod startup_tab;
 #[cfg(test)]
 mod test_support;
 mod tweaks_tab;
+mod user_folders_confirm;
+mod user_folders_jobs;
+mod user_folders_rows;
+mod user_folders_state;
+mod user_folders_tab;
 mod visual_effects_state;
 mod visual_effects_tab;
 
@@ -82,6 +87,9 @@ use crate::startup::{
 use crate::tweaks::{
     current_user_label, default_tweak_store_path, notify_explorer_settings, TweakBackupStore,
     TweakStatus, TweakTarget,
+};
+use crate::user_folders::{
+    default_uf_store_path, FoldersApi, ShellFolders, UfBackupStore, UfId, UfPending, UfScan,
 };
 use crate::visual_effects::{
     default_ve_store_path, EffectId, EffectsApi, SettingValue as VeValue, SpiEffects,
@@ -124,6 +132,9 @@ pub fn native_options() -> eframe::NativeOptions {
         ..Default::default()
     }
 }
+
+/// A folder picker opened at a start folder; `None` when cancelled.
+pub(crate) type PickFolder = dyn Fn(Option<&Path>) -> Option<PathBuf> + Send + Sync;
 
 /// Everything the UI reads or writes outside its own memory. Production uses
 /// [`AppEnv::system`]; tests point it at the HKCU sandbox and a temp folder,
@@ -199,6 +210,15 @@ pub(crate) struct AppEnv {
     /// `mk_reg_source`).
     pub access_keys: Arc<dyn AccessKeysApi>,
     pub ak_store_path: PathBuf,
+    /// Reads and writes where Windows keeps the six user folders. The
+    /// account check and the `.reg` source are Mouse & keyboard's
+    /// (`input_account`, `mk_reg_source`, spec 5.11).
+    pub folders: Arc<dyn FoldersApi>,
+    pub uf_store_path: PathBuf,
+    /// The folder picker, opened at the given folder when there is one;
+    /// `None` when cancelled. Injected so tests and the screenshot mode
+    /// pick without a dialog.
+    pub pick_folder: Arc<PickFolder>,
 }
 
 impl AppEnv {
@@ -247,6 +267,15 @@ impl AppEnv {
             open_region_settings: Arc::new(open_region_settings),
             access_keys: Arc::new(SpiAccessKeys),
             ak_store_path: default_ak_store_path(),
+            folders: Arc::new(ShellFolders),
+            uf_store_path: default_uf_store_path(),
+            pick_folder: Arc::new(|start: Option<&Path>| {
+                let mut dialog = rfd::FileDialog::new();
+                if let Some(start) = start {
+                    dialog = dialog.set_directory(start);
+                }
+                dialog.pick_folder()
+            }),
         }
     }
 }
@@ -267,12 +296,13 @@ pub(crate) enum ActiveTab {
     VisualEffects,
     RegionFormats,
     AccessibilityKeys,
+    UserFolders,
 }
 
 impl ActiveTab {
     /// Every page that can be opened, in navigation order (the tests walk it).
     #[cfg(test)]
-    pub(crate) const ALL: [ActiveTab; 14] = [
+    pub(crate) const ALL: [ActiveTab; 15] = [
         ActiveTab::Home,
         ActiveTab::Associations,
         ActiveTab::Tweaks,
@@ -284,6 +314,7 @@ impl ActiveTab {
         ActiveTab::VisualEffects,
         ActiveTab::RegionFormats,
         ActiveTab::AccessibilityKeys,
+        ActiveTab::UserFolders,
         ActiveTab::Gallery,
         ActiveTab::History,
         ActiveTab::Settings,
@@ -303,6 +334,7 @@ impl ActiveTab {
             ActiveTab::VisualEffects => Some("Visual effects"),
             ActiveTab::RegionFormats => Some("Region formats"),
             ActiveTab::AccessibilityKeys => Some("Accessibility keys"),
+            ActiveTab::UserFolders => Some("User folders"),
             ActiveTab::Home | ActiveTab::Gallery | ActiveTab::History | ActiveTab::Settings => None,
         }
     }
@@ -322,6 +354,7 @@ impl ActiveTab {
                 | ActiveTab::VisualEffects
                 | ActiveTab::RegionFormats
                 | ActiveTab::AccessibilityKeys
+                | ActiveTab::UserFolders
         )
     }
 }
@@ -347,6 +380,8 @@ pub(super) enum ReportKind {
     RestoredRegionFormats,
     AppliedAccessibilityKeys,
     RestoredAccessibilityKeys,
+    AppliedUserFolders,
+    RestoredUserFolders,
 }
 
 pub struct WinTuneApp {
@@ -509,6 +544,20 @@ pub struct WinTuneApp {
     ak_pending: BTreeMap<AkId, AkValue>,
     /// Filter typed in the Accessibility keys page (titles).
     ak_search: String,
+    /// Original user folders (user-folders-backups.json).
+    uf_store: UfBackupStore,
+    /// Set when user-folders-backups.json cannot be read: changes are
+    /// blocked.
+    uf_store_error: Option<LoadError>,
+    /// The folders, places, policy and account as last read; `None` until
+    /// the first scan ends. Kept while a new scan runs.
+    uf_scan: Option<UfScan>,
+    uf_scan_job: Option<user_folders_state::UfScanJob>,
+    uf_scan_needed: bool,
+    /// Folder choices not applied yet, each with its check.
+    uf_pending: BTreeMap<UfId, UfPending>,
+    /// Filter typed in the User folders page (titles).
+    uf_search: String,
     tr: Tr,
     /// The theme actually shown this frame (Light or Dark, never System):
     /// what the old palette helpers receive.
@@ -580,6 +629,8 @@ impl WinTuneApp {
         app.request_rf_scan();
         app.reload_ak_store();
         app.request_ak_scan();
+        app.reload_uf_store();
+        app.request_uf_scan();
         app
     }
 
@@ -687,6 +738,13 @@ impl WinTuneApp {
             ak_scan_needed: false,
             ak_pending: BTreeMap::new(),
             ak_search: String::new(),
+            uf_store: UfBackupStore::default(),
+            uf_store_error: None,
+            uf_scan: None,
+            uf_scan_job: None,
+            uf_scan_needed: false,
+            uf_pending: BTreeMap::new(),
+            uf_search: String::new(),
             tr,
             ui_theme,
             focus_search: false,
@@ -715,6 +773,7 @@ impl WinTuneApp {
         self.pump_ve_scan(ctx);
         self.pump_rf_scan(ctx);
         self.pump_ak_scan(ctx);
+        self.pump_uf_scan(ctx);
         self.guard_close_while_busy(ctx);
 
         // Before the nav: the dialog claims the keyboard first (it is an Area,
@@ -744,6 +803,7 @@ impl WinTuneApp {
             ActiveTab::VisualEffects => self.show_visual_effects_tab(ctx),
             ActiveTab::RegionFormats => self.show_region_formats_tab(ctx),
             ActiveTab::AccessibilityKeys => self.show_accessibility_keys_tab(ctx),
+            ActiveTab::UserFolders => self.show_user_folders_tab(ctx),
         }
 
         self.toasts.show(ctx, &self.tr.t("toast.clear_all"));
@@ -971,6 +1031,16 @@ impl WinTuneApp {
                 count,
                 tr.t_args("report.restored_accessibility_keys_one", n),
                 tr.t_args("report.restored_accessibility_keys", n),
+            ),
+            ReportKind::AppliedUserFolders => tr.plural(
+                count,
+                tr.t_args("report.applied_user_folders_one", n),
+                tr.t_args("report.applied_user_folders", n),
+            ),
+            ReportKind::RestoredUserFolders => tr.plural(
+                count,
+                tr.t_args("report.restored_user_folders_one", n),
+                tr.t_args("report.restored_user_folders", n),
             ),
         };
         if let Some(first) = report.errors.first() {

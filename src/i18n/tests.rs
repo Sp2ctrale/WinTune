@@ -1322,6 +1322,270 @@ fn the_visual_effects_not_written_messages_translate_in_every_shipped_language()
 }
 
 #[test]
+fn every_user_folders_message_translates_in_every_shipped_language() {
+    use super::messages::{
+        history_module, uf_description, uf_failure, uf_issue, uf_problem, uf_rule, uf_title,
+    };
+    use crate::user_folders::{
+        UfFailure, UfId, UfIssue, UfProblem, UfRead, UfRule, MAX_PATH_UNITS,
+    };
+
+    let fr_titles = [
+        "Bureau",
+        "Documents",
+        "T\u{e9}l\u{e9}chargements",
+        "Musique",
+        "Images",
+        "Vid\u{e9}os",
+    ];
+    let hresult = "0x80070005";
+    for (code, _) in Tr::languages() {
+        let tr = Tr::new(code);
+        let titles: Vec<String> = UfId::ALL.map(|id| uf_title(tr, id)).into();
+        let unique: BTreeSet<&String> = titles.iter().collect();
+        assert_eq!(unique.len(), 6, "{code}: {titles:?}");
+        if code == "fr" {
+            assert_eq!(titles, fr_titles, "{code}");
+        }
+        let descriptions: Vec<String> = UfId::ALL.map(|id| uf_description(tr, id)).into();
+        let unique: BTreeSet<&String> = descriptions.iter().collect();
+        assert_eq!(unique.len(), 6, "{code}: {descriptions:?}");
+        let mut texts = titles.clone();
+        texts.extend(descriptions);
+
+        let desktop = uf_title(tr, UfId::Desktop);
+        let music = uf_title(tr, UfId::Music);
+        let docs = uf_title(tr, UfId::Documents);
+        let rules: [(UfRule, Vec<String>); 17] = [
+            (UfRule::Empty, vec![]),
+            (UfRule::NotAbsolute, vec![]),
+            (UfRule::NetworkPath, vec![]),
+            (UfRule::RelativeComponent, vec![]),
+            (UfRule::TrailingSpaceOrDot, vec![]),
+            (UfRule::TooLong, vec![MAX_PATH_UNITS.to_string()]),
+            (UfRule::Missing, vec![]),
+            (UfRule::NotADirectory, vec![]),
+            (UfRule::NotFixedDrive, vec![]),
+            (UfRule::DriveRoot, vec![]),
+            (
+                UfRule::SameAsOther {
+                    other: UfId::Desktop,
+                },
+                vec![desktop.clone()],
+            ),
+            (
+                UfRule::InsideOther {
+                    other: UfId::Desktop,
+                },
+                vec![desktop.clone()],
+            ),
+            (
+                UfRule::ContainsOther {
+                    other: UfId::Desktop,
+                },
+                vec![desktop.clone()],
+            ),
+            (UfRule::ProfileRoot, vec![]),
+            (UfRule::SystemLocation, vec![]),
+            (UfRule::InsideOneDrive, vec![]),
+            (UfRule::Unreadable(0x8007_0005), vec![hresult.to_string()]),
+        ];
+        let rule_texts: Vec<String> = rules.iter().map(|(r, _)| uf_rule(tr, *r)).collect();
+        let unique: BTreeSet<&String> = rule_texts.iter().collect();
+        assert_eq!(unique.len(), 17, "{code}: {rule_texts:?}");
+        for ((_, args), text) in rules.iter().zip(&rule_texts) {
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+        }
+        assert!(uf_rule(tr, UfRule::Unreadable(13)).contains("13"), "{code}");
+        texts.extend(rule_texts);
+
+        let rule = uf_rule(tr, UfRule::Empty);
+        let problems: Vec<(UfProblem, Vec<&str>)> = vec![
+            (
+                UfProblem::Invalid {
+                    id: UfId::Music,
+                    rule: UfRule::Empty,
+                },
+                vec![&music, &rule],
+            ),
+            (UfProblem::UnknownSetting("nope".into()), vec!["nope"]),
+            (UfProblem::UnknownSetting("music".into()), vec![&music]),
+            (
+                UfProblem::Unreadable {
+                    what: UfRead::Folder(UfId::Music),
+                    code: 0x8007_0005,
+                },
+                vec![&music, hresult],
+            ),
+            (
+                UfProblem::Unreadable {
+                    what: UfRead::Default(UfId::Music),
+                    code: 13,
+                },
+                vec![&music, "13"],
+            ),
+            (
+                UfProblem::Unreadable {
+                    what: UfRead::Places,
+                    code: 13,
+                },
+                vec!["13"],
+            ),
+            (
+                UfProblem::WrongAccount {
+                    process: "X".into(),
+                    session: "Y".into(),
+                },
+                vec!["X", "Y"],
+            ),
+            (UfProblem::AccountUnknown("X".into()), vec!["X"]),
+            (UfProblem::PolicyUnknown(0x8007_0005), vec![hresult]),
+            (UfProblem::PolicyBlocked, vec![]),
+            (
+                UfProblem::ManagedByOneDrive {
+                    id: UfId::Documents,
+                    by_policy: true,
+                },
+                vec![&docs],
+            ),
+            (
+                UfProblem::ManagedByOneDrive {
+                    id: UfId::Documents,
+                    by_policy: false,
+                },
+                vec![&docs],
+            ),
+            (UfProblem::ManagedNetwork { id: UfId::Music }, vec![&music]),
+            (UfProblem::NotSaved("X".into()), vec!["X"]),
+            (UfProblem::NoOriginal("nope".into()), vec!["nope"]),
+            (UfProblem::NoOriginal("music".into()), vec![&music]),
+            (
+                UfProblem::OriginalMissing {
+                    id: UfId::Music,
+                    path: r"D:\Gone".into(),
+                },
+                vec![&music, r"D:\Gone"],
+            ),
+        ];
+        for (problem, args) in problems {
+            let text = uf_problem(tr, &problem);
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+            assert_eq!(uf_issue(tr, &UfIssue::Problem(problem)), text);
+            texts.push(text);
+        }
+        let by_policy = uf_problem(
+            tr,
+            &UfProblem::ManagedByOneDrive {
+                id: UfId::Documents,
+                by_policy: true,
+            },
+        );
+        let by_choice = uf_problem(
+            tr,
+            &UfProblem::ManagedByOneDrive {
+                id: UfId::Documents,
+                by_policy: false,
+            },
+        );
+        assert_ne!(by_policy, by_choice, "{code}");
+
+        let failures: Vec<(UfFailure, Vec<&str>)> = vec![
+            (
+                UfFailure::SetFailed {
+                    id: UfId::Music,
+                    code: 0x8007_0005,
+                },
+                vec![&music, hresult],
+            ),
+            (
+                UfFailure::NotCreated {
+                    id: UfId::Music,
+                    code: 13,
+                },
+                vec![&music, "13"],
+            ),
+            (
+                UfFailure::Unverified {
+                    id: UfId::Music,
+                    code: 0x8007_0005,
+                },
+                vec![&music, hresult],
+            ),
+            (
+                UfFailure::Mismatch {
+                    id: UfId::Music,
+                    wanted: r"D:\Want".into(),
+                    read: r"C:\Read".into(),
+                },
+                vec![&music, r"D:\Want", r"C:\Read"],
+            ),
+            (UfFailure::StoreNotSaved("X".into()), vec!["X"]),
+        ];
+        for (failure, args) in failures {
+            let text = uf_failure(tr, &failure);
+            for arg in args {
+                assert!(text.contains(arg), "{code}: {arg:?} not in {text:?}");
+            }
+            assert_eq!(uf_issue(tr, &UfIssue::Failure(failure)), text);
+            texts.push(text);
+        }
+
+        let module = history_module(tr, "User folders");
+        assert_eq!(module, tr.t("history.module.user_folders"), "{code}");
+        assert_ne!(module, "history.module.user_folders", "{code}");
+        texts.push(module);
+
+        for text in &texts {
+            assert!(!text.is_empty() && !text.contains('{'), "{code}: {text:?}");
+            assert!(
+                !text.starts_with("uf.") && !text.starts_with("history."),
+                "{code}: looks like a bare key: {text:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_english_rule_texts_match_what_history_logs() {
+    use super::messages::uf_rule;
+    use crate::user_folders::{english_rule, UfId, UfRule};
+    let en = Tr::english();
+    let mut rules = vec![
+        UfRule::Empty,
+        UfRule::NotAbsolute,
+        UfRule::NetworkPath,
+        UfRule::RelativeComponent,
+        UfRule::TrailingSpaceOrDot,
+        UfRule::TooLong,
+        UfRule::Missing,
+        UfRule::NotADirectory,
+        UfRule::NotFixedDrive,
+        UfRule::DriveRoot,
+        UfRule::ProfileRoot,
+        UfRule::SystemLocation,
+        UfRule::InsideOneDrive,
+        UfRule::Unreadable(0x8007_0005),
+        UfRule::Unreadable(13),
+    ];
+    for other in UfId::ALL {
+        rules.push(UfRule::SameAsOther { other });
+        rules.push(UfRule::InsideOther { other });
+        rules.push(UfRule::ContainsOther { other });
+    }
+    for rule in rules {
+        assert_eq!(uf_rule(en, rule), english_rule(rule), "{rule:?}");
+    }
+    assert_eq!(
+        english_rule(UfRule::TooLong),
+        "The path is too long (259 characters at most)"
+    );
+}
+
+#[test]
 fn every_key_used_in_the_code_exists_in_english() {
     let en = keys_of("en").expect("English catalog");
     let re = regex::Regex::new(r#"\.t(?:_args)?\(\s*"([A-Za-z0-9_.]+)""#).unwrap();

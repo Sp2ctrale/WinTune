@@ -80,6 +80,11 @@ pub(super) enum ConfirmAction {
     /// Accessibility keys (`AkId::key` strings) whose original must be put
     /// back.
     RestoreAccessibilityKeys(Vec<String>),
+    /// Writes the pending user folders, once the user read each folder as
+    /// old → new (spec 5.6).
+    ApplyUserFolders,
+    /// User folders (`UfId::key` strings) whose original must be put back.
+    RestoreUserFolders(Vec<String>),
 }
 
 #[derive(Debug, Clone)]
@@ -513,6 +518,8 @@ impl WinTuneApp {
             ConfirmAction::RestoreRegionFormats(ids) => self.start_rf_restore(ctx, ids),
             ConfirmAction::ApplyAccessibilityKeysFilterOn => self.run_ak_apply(ctx),
             ConfirmAction::RestoreAccessibilityKeys(ids) => self.start_ak_restore(ctx, ids),
+            ConfirmAction::ApplyUserFolders => self.run_uf_apply(ctx),
+            ConfirmAction::RestoreUserFolders(ids) => self.start_uf_restore(ctx, ids),
         }
     }
 

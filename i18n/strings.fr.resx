@@ -3351,4 +3351,13 @@ Restaurer l'original remet ce choix en place, mais Windows le protège par un ha
   <data name="uf.nothing_to_apply" xml:space="preserve">
     <value>Rien à appliquer</value>
   </data>
+  <data name="uf.original_desc" xml:space="preserve">
+    <value>Emplacement d'origine : {0}, enregistré le {1}</value>
+  </data>
+  <data name="home.user_folders_status" xml:space="preserve">
+    <value>{0} dossiers modifiés par WinTune</value>
+  </data>
+  <data name="home.user_folders_status_one" xml:space="preserve">
+    <value>{0} dossier modifié par WinTune</value>
+  </data>
 </root>

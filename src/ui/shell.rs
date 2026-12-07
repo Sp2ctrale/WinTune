@@ -86,6 +86,7 @@ impl WinTuneApp {
             self.reload_ve_store();
             self.reload_rf_store();
             self.reload_ak_store();
+            self.reload_uf_store();
         }
         if page == ActiveTab::Associations && self.active_tab != page {
             self.request_status_refresh();
@@ -2427,6 +2428,15 @@ mod tests {
             },
         );
         ak_entry.time = "2000-01-07 00:00:00".into();
+        let mut uf_entry = crate::history::HistoryEntry::from_report(
+            "User folders",
+            "Apply",
+            &crate::associations::OperationReport {
+                succeeded: vec!["Music".into()],
+                ..Default::default()
+            },
+        );
+        uf_entry.time = "2000-01-08 00:00:00".into();
         app.history = vec![
             entry,
             menu_entry,
@@ -2436,6 +2446,7 @@ mod tests {
             ve_entry,
             rf_entry,
             ak_entry,
+            uf_entry,
         ];
         app.open_page(ActiveTab::History);
         // A changed mouse setting's original (`open_page` reloaded the
@@ -2479,6 +2490,13 @@ mod tests {
             "sticky_shortcut",
             "2026-01-02 03:04:08",
             crate::accessibility_keys::AkValue::Flag(true),
+        );
+        // A user folder's original.
+        app.uf_store.record_first(
+            "TEST\\user",
+            "music",
+            "2026-01-02 03:04:09",
+            r"D:\OldMusic".into(),
         );
         // Same for an environment variable's original.
         app.env_store
@@ -2704,6 +2722,25 @@ mod tests {
             .t_args("ak.original_desc", &[&original, &"2026-01-02 03:04:08"]);
         assert!(texts.contains(&desc), "{desc:?} not drawn on History");
 
+        // The User folders operation and original.
+        let module = app.tr.t("history.module.user_folders");
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("2000-01-08") && t.contains(&module)),
+            "no User folders operation: {texts:?}"
+        );
+        let title = crate::i18n::messages::uf_title(app.tr, crate::user_folders::UfId::Music);
+        assert!(
+            all_groups.contains(&title),
+            "{title:?} (saved original) not drawn"
+        );
+        let desc = app.tr.t_args(
+            "uf.original_desc",
+            &[&r"D:\OldMusic", &"2026-01-02 03:04:09"],
+        );
+        assert!(texts.contains(&desc), "{desc:?} not drawn on History");
+
         // Home: the Startup apps tile, with the counts of the last scan.
         app.active_tab = ActiveTab::Home;
         let mut home = Vec::new();
@@ -2734,6 +2771,8 @@ mod tests {
             app.tr.t_args("home.region_formats_status_one", &[&1]),
             app.tr.t("nav.accessibility_keys"),
             app.tr.t_args("home.accessibility_keys_status_one", &[&1]),
+            app.tr.t("nav.user_folders"),
+            app.tr.t_args("home.user_folders_status_one", &[&1]),
         ] {
             assert!(
                 home.contains(&drawn),

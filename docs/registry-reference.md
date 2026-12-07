@@ -1846,8 +1846,9 @@ An Apply runs in this order, and any refusal before step 7 writes nothing:
    path whose folder is missing (its probe says `Missing`) is kept, so the
    default can be written again and created (spec 5.10). A picked folder equal
    to the fresh default is treated as the Windows default.
-4. The probes (ruling R2): each touched folder's live path, unless it starts with
-   `\\`, and each target.
+4. The probes (ruling R2): every live path in a local form, touched or not (a
+   path that starts with `\\` is not probed; that folder is locked anyway), and
+   each target.
 5. The locks (below), then the rules (below), for every change. Any problem
    refuses the whole Apply; a locked folder reports only its lock.
 6. A snapshot on first touch, from the live path read in step 2. An existing
@@ -2025,8 +2026,9 @@ still restores the others.
 
 1. The account check and the policy, as Apply (whole refusal).
 2. A fresh read of all six folders and of the places (whole refusal on a failure).
-   Every one of the six live paths is probed, not only the stored ones, so a
-   junction on a folder WinTune never touched is seen by the overlap rule.
+   Every live path in a local form is probed, not only the stored ones, so a
+   junction on a folder WinTune never touched is seen by the overlap rule. A
+   network path (UNC) is not probed; that folder is locked anyway.
 3. For each stored id, in catalog order, one by one. A problem on one id is reported
    while the others are still restored: `UnknownSetting` (an id this version does
    not know), `NoOriginal`, a lock (`ManagedByOneDrive`, `ManagedNetwork`), an

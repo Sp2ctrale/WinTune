@@ -74,6 +74,8 @@ impl WinTuneApp {
         }
         let changes = self.uf_changes();
         if changes.is_empty() {
+            let text = self.tr.t("uf.nothing_to_apply");
+            self.notify(ToastKind::Info, text);
             return;
         }
         self.spawn_uf_job(
@@ -380,6 +382,38 @@ mod tests {
         assert_eq!(fx.fake_folders().sets(), []);
         assert!(reg_files(&app).is_empty(), ".reg written");
         assert!(app.uf_pending.contains_key(&Downloads), "kept");
+    }
+
+    /// A scan finished behind the open question and dropped the only
+    /// choice (Explorer made the same change): confirming says so.
+    #[test]
+    fn confirming_with_every_choice_dropped_by_a_rescan_says_nothing_to_apply() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        fx.fake_folders().add_dir(r"D:\Dl");
+        let mut app = scanned(&fx, &ctx);
+        app.set_uf_wanted(Downloads, pick(r"D:\Dl"));
+        app.start_uf_apply(&ctx);
+        assert!(app.pending_confirm.is_some(), "asks first");
+
+        fx.fake_folders().put(Downloads, r"D:\Dl");
+        app.request_uf_scan();
+        run_until_uf_scanned(&mut app, &ctx);
+        assert!(app.uf_changes().is_empty(), "the rescan keeps a choice");
+        let calls = fx.fake_folders().calls().len();
+
+        app.resolve_confirm(&ctx, true);
+
+        assert!(!app.is_busy());
+        assert_eq!(app.last_notice(), app.tr.t("uf.nothing_to_apply"));
+        assert_eq!(
+            fx.fake_folders().calls().len(),
+            calls,
+            "the backend was called"
+        );
+        assert_eq!(fx.fake_folders().sets(), []);
+        assert!(reg_files(&app).is_empty(), ".reg written");
+        assert!(app.history.is_empty(), "history written");
     }
 
     #[test]

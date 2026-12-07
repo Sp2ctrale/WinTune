@@ -691,8 +691,8 @@ net and the two policy values. It never moves, copies or deletes a file.
   turns a probed live path and the policy into `UfLock`.
 - **`pending.rs`**: pure. The page's own validation, for display only. It calls
   the engine's `check_target` and `check_overlap` on the scan's facts, so page and
-  engine cannot disagree on a rule. `resolve_pending` turns pending choices into
-  changes, `pending_rules` gives the rule a choice breaks (an unreadable place
+  engine cannot disagree on a rule. `resolve_pending` resolves one choice into a
+  `UfPending` (the UI state's `uf_changes()` builds the changes), `pending_rules` gives the rule a choice breaks (an unreadable place
   makes every choice `Unreadable`), `is_default_choice` tells a choice equal to the
   Windows default, and `restore_blocker` the folder that stands in the way of an
   original. The engine stays the authority.
@@ -704,8 +704,8 @@ net and the two policy values. It never moves, copies or deletes a file.
   locks and rules (any problem refuses the whole Apply), the snapshots on first
   touch, the store and the `.reg` (a failure puts the store back and applies
   nothing), then one SET per folder, with the create GET only for a Windows
-  default target, and a readback. `probe_live` probes all six live paths, not only
-  the touched ones, so a junction on an untouched folder is seen by the overlap
+  default target, and a readback. `probe_live` probes every live path in a local
+  form (a network path gets no probe), not only the touched ones, so a junction on an untouched folder is seen by the overlap
   rule. A failed SET, create or readback is reported and the next folder is still
   written. A snapshot whose readback equals its original is forgotten.
 - **Restore** (`restore.rs`, `restore_user_folders`): the same gate and fresh

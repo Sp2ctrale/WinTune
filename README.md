@@ -1,7 +1,7 @@
 # WinTune
 
 WinTune is a Windows 10/11 desktop app for customizing the system. Every change it
-makes can be undone. It has ten modules:
+makes can be undone. It has eleven modules:
 
 - **File associations**: custom icons, the double-click action (open in your
   editor or run the script), right-click verbs, and Explorer preview metadata.
@@ -42,6 +42,9 @@ makes can be undone. It has ten modules:
   underlines and how long notifications stay, applied live through the Windows
   API and read back, with a preset that turns off all four shortcuts and a
   Restore original for each setting.
+- **User folders**: where Windows keeps Desktop, Documents, Downloads, Music,
+  Pictures and Videos. Point one at another folder on a local drive, go back to
+  the Windows default or put the original back. WinTune never moves your files.
 
 Built with Rust and [egui](https://github.com/emilk/egui). The interface is
 available in English and Français, and the theme follows Windows (or can be
@@ -541,6 +544,51 @@ Keyboard, and of the old Ease of Access Center.
 Details and the evidence for each claim are in
 [docs/registry-reference.md](docs/registry-reference.md#accessibility-keys).
 
+## User folders
+
+The **User folders** page has one row for each of six folders: **Desktop**,
+**Documents**, **Downloads**, **Music**, **Pictures** and **Videos**. A row shows
+the folder's current location and a **Change...** button that opens a folder
+picker. Nothing is applied until you press **Apply**.
+
+- **Files are never moved.** WinTune changes only the path Windows uses for the
+  folder. Files already in the old folder stay there, and WinTune says so on the
+  row and in the confirmation. It never copies or deletes a file.
+- **Windows default.** The `...` menu of a row has **Windows default**, which
+  fills in the folder's own default inside your profile. If that folder is
+  missing, Windows creates it when you apply.
+- **Restore original.** Once WinTune has changed a folder, its `...` menu has
+  **Restore original** (where the folder was before). It is disabled, with the
+  reason, when another folder is in the way: for example Documents cannot go back
+  to a place Downloads now occupies. Move that folder first.
+- **Open folder and Open old folder.** The `...` menu opens the current folder in
+  Explorer. For a folder WinTune changed, it can also open the old one.
+- **Rules.** The new folder must exist, be on a fixed local drive and not be a
+  whole drive, a network path, your profile folder, a Windows or program folder,
+  a folder inside OneDrive, or one that overlaps another of the six. A choice that
+  breaks a rule shows a red **Not applied** pill and the reason, and blocks Apply.
+- **Locks and banners.** A folder that OneDrive backs up or that sits on a
+  network location is locked and cannot be changed: its row says why. A folder
+  that no longer exists shows **Folder missing**. When WinTune runs as another
+  account than the one signed in, a banner replaces the folder list. When your
+  organization forbids changing these folders, or WinTune cannot read that policy,
+  a warning shows above the rows, which stay visible but read-only.
+- **The confirmation.** Apply lists each change as old path, an arrow, new path,
+  then says that files stay in the old folders, that open programs may keep using
+  them, and, for Desktop, that your desktop will show the new folder.
+- **Undo.** In **History**, **Saved originals** has a **User folders** group, with
+  a row per folder. Every apply and restore is logged under "User folders". The
+  Home tile reads "{n} folders changed by WinTune".
+- **The `.reg` file.** Each apply also writes a `.reg` file of the values in the
+  `User Shell Folders` and `Shell Folders` keys to `reg-backups`. It is a last
+  resort and WinTune never imports it. Do not double-click it: importing it writes
+  the registry behind Windows' back (running programs and Explorer are not told),
+  and it puts back every value of both keys, not only the six folders. Use
+  **Restore original** instead.
+
+Details and the evidence for each claim are in
+[docs/registry-reference.md](docs/registry-reference.md#user-folders).
+
 ## Safety and undo
 
 Before anything is written:
@@ -587,7 +635,7 @@ leave that key alone.
 
 The **History** page lists every operation and, under **Saved originals**,
 every snapshot WinTune holds. You can restore one item, or a whole group
-(File associations, Explorer & Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Accessibility keys). Each restore asks
+(File associations, Explorer & Taskbar, Start & Privacy, Context menu, Startup apps, Environment variables, Mouse & keyboard, Visual effects, Region formats, Accessibility keys, User folders). Each restore asks
 first. Restoring a renamed environment variable brings back both names
 together. Restoring an extension puts it back to its exact pre-WinTune state. It
 also removes every ProgID that WinTune created, including ones you renamed
@@ -610,6 +658,7 @@ Everything lives in `%ProgramData%\Wintune`:
 | `visual-effects-backups.json` | The value each Visual effects setting had before WinTune changed it, per user, with the companions of UI effects marked |
 | `region-formats-backups.json` | The value each Region format had before WinTune changed it, per user, with the regional format it was saved under |
 | `accessibility-keys-backups.json` | The value each Accessibility keys setting had before WinTune changed it, per user |
+| `user-folders-backups.json` | The path each User folder had before WinTune changed it, per user |
 | `history.jsonl` | One line per operation (apply, rollback, restore), shown by the **History** page |
 | `reg-backups\*.reg` | `.reg` safety net written before each apply |
 | `gallery.pak` | Optional compressed icon pack, built from the icon folder |
@@ -632,6 +681,7 @@ Icons used by associations are copied to `%ProgramData%\ico`.
 | `visual_effects` | Visual effects engine (catalog with gates and ranges, `store`, `backend` with the real calls and the fake, `engine` for scan, apply with the master's companions and readback, and restore) on an injectable `EffectsApi`; it writes no registry value |
 | `region_formats` | Region formats engine (catalog with the `LCTYPE` descriptors, `validate` for the rules and the quote scan, `samples` for the number and currency samples, `store`, `backend` with the real `SetLocaleInfoW` / `GetLocaleInfoEx` calls and the fake, `engine` for scan, apply with readback and restore) on an injectable `RegionApi`; it writes no registry value |
 | `accessibility_keys` | Accessibility keys engine (catalog with `Block`s, `blocks` for the pure read-modify-write and readback, `validate`, `store`, `backend` with the real sized `SystemParametersInfoW` calls and the fake, `engine` for scan, apply with readback and restore) on an injectable `AccessKeysApi`; it writes no registry value |
+| `user_folders` | User folders engine (catalog and `paths`, `validate` for the rules, `facts` and `policy`, `backend` with the real known-folder calls inside a COM scope and the fake, `store`, `engine` for scan and apply, `steps` for what Apply and Restore share, `pending` for the page's own validation, `restore`) on an injectable `FoldersApi`; it writes no registry value and never moves a file |
 | `persist` | JSON stores: a missing file is empty, a corrupt or unreadable file is a `LoadError` (a code the UI translates), saves are atomic |
 | `history` | Operation log (`history.jsonl`): append one line per operation, read the most recent |
 | `models` | Config and backup data types, `ThemeMode`, plus the default rules |
@@ -640,7 +690,7 @@ Icons used by associations are copied to `%ProgramData%\ico`.
 | `detector` | VS Code, WSL and user-hive detection |
 | `clock` | Local timestamps |
 | `i18n` | Translations: `.resx` catalogs in `i18n/`, the `Tr` handle, and engine message codes turned into text |
-| `ui` | egui interface, one file per page (`home`, `associations_tab`, `tweaks_tab` for both tweak pages, `context_menu_tab`, `startup_tab`, `environment_tab`, `mouse_keyboard_tab`, `visual_effects_tab`, `region_formats_tab`, `accessibility_keys_tab`, `gallery_tab` for Icons, `history_panel`, `settings`), `originals` (History's saved originals), `icon_grid` (the shared icon grid) and `icon_picker` (the dialog that sets a rule's icon), plus `shell` (navigation and action bars), `autosave`, `confirm`, `rule_status`, `jobs`, and `kit/`, the design kit that holds the theme and every control |
+| `ui` | egui interface, one file per page (`home`, `associations_tab`, `tweaks_tab` for both tweak pages, `context_menu_tab`, `startup_tab`, `environment_tab`, `mouse_keyboard_tab`, `visual_effects_tab`, `region_formats_tab`, `accessibility_keys_tab`, `user_folders_tab`, `gallery_tab` for Icons, `history_panel`, `settings`), `originals` (History's saved originals), `icon_grid` (the shared icon grid) and `icon_picker` (the dialog that sets a rule's icon), plus `shell` (navigation and action bars), `autosave`, `confirm`, `rule_status`, `jobs`, and `kit/`, the design kit that holds the theme and every control |
 | `main.rs` | Window setup only |
 
 Apply, rollback and pack building run on a background thread, a progress bar
@@ -697,6 +747,7 @@ The binary is not code-signed yet, so SmartScreen may warn on first launch.
   import/export.
 - **Customization modules**: Explorer & Taskbar, Start & Privacy, Context
   menu, Startup apps and Environment variables are built on the snapshot engine, and Mouse & keyboard, Visual effects, Region formats and Accessibility keys on the
-  Windows settings API with their own snapshot stores. More can follow, built on the same
+  Windows settings API with their own snapshot stores, and User folders on the
+  known-folder API. More can follow, built on the same
   snapshot and rollback ideas.
 - **Phase 4**: the release workflow (draft releases from tags) is done. Still to do: an installer and code signing.

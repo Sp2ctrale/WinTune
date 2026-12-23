@@ -37,11 +37,12 @@ pub enum Icon {
     Theme,
     Terminal,
     Accessibility,
+    UserFolders,
 }
 
 impl Icon {
     /// Every icon, for tests and galleries.
-    pub const ALL: [Icon; 29] = [
+    pub const ALL: [Icon; 30] = [
         Icon::Home,
         Icon::Associations,
         Icon::Explorer,
@@ -71,6 +72,7 @@ impl Icon {
         Icon::Theme,
         Icon::Terminal,
         Icon::Accessibility,
+        Icon::UserFolders,
     ];
 }
 
@@ -106,6 +108,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Theme => '\u{E790}',         // Color
         Icon::Terminal => '\u{E756}',      // CommandPrompt
         Icon::Accessibility => '\u{E776}', // EaseOfAccess
+        Icon::UserFolders => '\u{E8F1}',   // Library
     }
 }
 

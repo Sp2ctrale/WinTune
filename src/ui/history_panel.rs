@@ -27,6 +27,7 @@ pub(super) enum HistoryFilter {
     VisualEffects,
     RegionFormats,
     AccessibilityKeys,
+    UserFolders,
 }
 
 impl HistoryFilter {
@@ -45,6 +46,7 @@ impl HistoryFilter {
             Self::VisualEffects => stored_module == "Visual effects",
             Self::RegionFormats => stored_module == "Region formats",
             Self::AccessibilityKeys => stored_module == "Accessibility keys",
+            Self::UserFolders => stored_module == "User folders",
         }
     }
 }
@@ -96,6 +98,7 @@ impl WinTuneApp {
             tr.t("history.module.visual_effects"),
             tr.t("history.module.region_formats"),
             tr.t("history.module.accessibility_keys"),
+            tr.t("history.module.user_folders"),
         ];
         let options = [
             (HistoryFilter::All, labels[0].as_str()),
@@ -109,6 +112,7 @@ impl WinTuneApp {
             (HistoryFilter::VisualEffects, labels[8].as_str()),
             (HistoryFilter::RegionFormats, labels[9].as_str()),
             (HistoryFilter::AccessibilityKeys, labels[10].as_str()),
+            (HistoryFilter::UserFolders, labels[11].as_str()),
         ];
         kit::section(ui, &heading, |ui| {
             if self.history.is_empty() {
@@ -116,7 +120,7 @@ impl WinTuneApp {
                 return;
             }
             let before = self.history_filter;
-            // Eleven chips are wider than the window at its default size.
+            // Twelve chips are wider than the window at its default size.
             egui::ScrollArea::horizontal()
                 .id_salt("history_filter_chips")
                 .show(ui, |ui| {
@@ -593,6 +597,56 @@ mod tests {
         );
         assert!(
             !texts.contains(&title_of(&rf, "Region formats")),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn the_user_folders_filter_shows_only_its_operations() {
+        let fx = TempIcons::new(&["foo"]);
+        let ctx = egui::Context::default();
+        let uf = entry("User folders", "Apply");
+        let ak = entry("Accessibility keys", "Apply");
+        let mut app = history_app(&fx, &ctx, vec![uf.clone(), ak.clone()]);
+        assert!(HistoryFilter::UserFolders.matches("User folders"));
+        assert!(!HistoryFilter::UserFolders.matches("Accessibility keys"));
+        assert!(!HistoryFilter::AccessibilityKeys.matches("User folders"));
+
+        let label = app.tr.t("history.module.user_folders");
+        // A window wide enough for the twelve chips.
+        fn wide(events: Vec<egui::Event>) -> RawInput {
+            RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(2600.0, 4000.0),
+                )),
+                events,
+                ..Default::default()
+            }
+        }
+        frame(&mut app, &ctx, wide(vec![]));
+        let out = frame(&mut app, &ctx, wide(vec![]));
+        let chips: Vec<egui::Pos2> = text_centers(&out, &label)
+            .into_iter()
+            .filter(|c| c.x > 220.0)
+            .collect();
+        // Right after the Accessibility keys chip, on its line.
+        let ak_chip = text_centers(&out, &app.tr.t("history.module.accessibility_keys"))
+            .into_iter()
+            .rfind(|c| c.x > 220.0)
+            .expect("accessibility keys chip");
+        let at = chips
+            .into_iter()
+            .find(|c| c.x > ak_chip.x && (c.y - ak_chip.y).abs() < 4.0)
+            .expect("user folders chip after the accessibility keys chip");
+        click_at_with(&mut app, &ctx, wide, at);
+        frame(&mut app, &ctx, wide(vec![]));
+        let out = frame(&mut app, &ctx, wide(vec![]));
+        assert_eq!(app.history_filter, HistoryFilter::UserFolders);
+        let texts = drawn_texts(&out);
+        assert!(texts.contains(&title_of(&uf, "User folders")), "{texts:?}");
+        assert!(
+            !texts.contains(&title_of(&ak, "Accessibility keys")),
             "{texts:?}"
         );
     }

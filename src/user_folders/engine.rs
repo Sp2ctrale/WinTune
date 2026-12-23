@@ -4,20 +4,20 @@
 //! a Windows default) with readback, then forget. Nothing is written before
 //! the store and the `.reg` are saved; every failure after that is reported
 //! and the next folder is still written. No notification (spec 3.8).
-//! Restore reuses the `pub(super)` steps.
+//! The steps shared with Restore live in `steps`.
 
-use super::{
-    account_problem, check_target, english_issue, export_user_folders, final_forms, lock_of,
-    normalize_path, same_path, save_uf_store, FoldersApi, PathFacts, PathKind, Places, PolicyState,
-    UfBackupStore, UfChange, UfChoice, UfContext, UfFailure, UfId, UfIssue, UfLock, UfProblem,
-    UfRead,
+use super::steps::{
+    forget_and_save, gate, lock_problem, probe_if_local, probe_live, read_live,
+    write_and_read_back, UfOptions, UfReport,
 };
-use crate::associations::OperationReport;
-use crate::backups::RegTarget;
+use super::{
+    check_target, export_user_folders, final_forms, lock_of, normalize_path, same_path,
+    save_uf_store, FoldersApi, PathFacts, PathKind, Places, PolicyState, UfBackupStore, UfChange,
+    UfChoice, UfContext, UfId, UfLock, UfProblem, UfRead,
+};
 use crate::clock;
 use crate::sysparams::{AccountCheck, ApiError};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 /// One folder as the scan read it. A path `normalize_path` refuses (a UNC
 /// path, for example) is never probed: its facts are `None`.
@@ -105,200 +105,6 @@ pub fn scan_user_folders(
         places: api.places(),
         policy: api.policy(),
         account: account(),
-    }
-}
-
-pub struct UfOptions<'a> {
-    /// Key of this user's snapshots in the store.
-    pub user: String,
-    pub store_path: PathBuf,
-    pub reg_backup_dir: PathBuf,
-    /// Where the `.reg` net reads `User Shell Folders` (read only).
-    pub reg_source: &'a RegTarget,
-    pub account: &'a dyn Fn() -> AccountCheck,
-    pub progress: &'a dyn Fn(usize, usize, &str),
-}
-
-/// `report.errors[i]` is `english_issue(&issues[i])`, one line per issue and
-/// nothing else; `report.succeeded` holds one `"{title}: {old} → {new}"`
-/// line per folder whose readback matched, and `done` those ids.
-#[derive(Debug, Default)]
-pub struct UfReport {
-    pub report: OperationReport,
-    pub issues: Vec<UfIssue>,
-    pub done: Vec<UfId>,
-}
-
-impl UfReport {
-    pub(super) fn push(&mut self, issue: UfIssue) {
-        self.report.errors.push(english_issue(&issue));
-        self.issues.push(issue);
-    }
-
-    pub(super) fn problem(&mut self, problem: UfProblem) {
-        self.push(UfIssue::Problem(problem));
-    }
-
-    pub(super) fn failure(&mut self, failure: UfFailure) {
-        self.push(UfIssue::Failure(failure));
-    }
-}
-
-/// The probe of `path`'s accepted form, or `None` when `normalize_path`
-/// refuses it (spec 5.4: `probe` never sees a UNC or device path).
-pub(super) fn probe_if_local(api: &dyn FoldersApi, path: &str) -> Option<PathFacts> {
-    normalize_path(path).ok().map(|p| api.probe(&p))
-}
-
-/// The problem a locked row reports.
-pub(super) fn lock_problem(id: UfId, lock: UfLock) -> UfProblem {
-    match lock {
-        UfLock::OneDrive { by_policy } => UfProblem::ManagedByOneDrive { id, by_policy },
-        UfLock::Network => UfProblem::ManagedNetwork { id },
-    }
-}
-
-/// The account, before any call, then the policy (spec 5.5 steps 1-2,
-/// 5.8 step 1). `None` when either refuses (the problem is in `out`).
-pub(super) fn gate(
-    api: &dyn FoldersApi,
-    opts: &UfOptions,
-    out: &mut UfReport,
-) -> Option<PolicyState> {
-    if let Some(p) = account_problem(&(opts.account)()) {
-        out.problem(p);
-        return None;
-    }
-    match api.policy() {
-        Err(e) => out.problem(UfProblem::PolicyUnknown(e.code)),
-        Ok(p) if p.personal_dir_change_disabled => out.problem(UfProblem::PolicyBlocked),
-        Ok(p) => return Some(p),
-    }
-    None
-}
-
-/// `get` of all six folders, then `places()`. Every failure is reported
-/// (`Unreadable`); `None` when any read failed, else all six paths.
-pub(super) fn read_live(
-    api: &dyn FoldersApi,
-    out: &mut UfReport,
-) -> Option<(BTreeMap<UfId, String>, Places)> {
-    let mut live = BTreeMap::new();
-    for id in UfId::ALL {
-        match api.get(id) {
-            Ok(path) => {
-                live.insert(id, path);
-            }
-            Err(e) => out.problem(UfProblem::Unreadable {
-                what: UfRead::Folder(id),
-                code: e.code,
-            }),
-        }
-    }
-    let places = match api.places() {
-        Ok(places) => Some(places),
-        Err(e) => {
-            out.problem(UfProblem::Unreadable {
-                what: UfRead::Places,
-                code: e.code,
-            });
-            None
-        }
-    };
-    places
-        .filter(|_| live.len() == UfId::ALL.len())
-        .map(|places| (live, places))
-}
-
-/// What one SET plus its readback left behind.
-pub(super) enum Written {
-    /// The SET was refused: the path is still the one read before.
-    Refused,
-    /// The SET returned `Ok` but the readback failed: the path is unknown.
-    Unknown,
-    /// The SET returned `Ok` and this was read back (a mismatch is already
-    /// reported).
-    Read(String),
-}
-
-impl Written {
-    /// The folder's path after the write, `live` being the path read
-    /// before it; `None` when unknown, so the snapshot stays.
-    pub(super) fn after(self, live: &str) -> Option<String> {
-        match self {
-            Written::Refused => Some(live.to_string()),
-            Written::Unknown => None,
-            Written::Read(read) => Some(read),
-        }
-    }
-}
-
-/// SET `to`; when `create`, the create GET (spec 5.7); then `get` as the
-/// readback, compared by key. Each failure goes to `out`; a match adds `id`
-/// to `done` and the line `"{title}: {from} → {to}"`. A failed create does
-/// not stop the readback (the redirect stays).
-pub(super) fn write_and_read_back(
-    api: &dyn FoldersApi,
-    id: UfId,
-    from: &str,
-    to: &str,
-    create: bool,
-    out: &mut UfReport,
-) -> Written {
-    if let Err(e) = api.set(id, to) {
-        out.failure(UfFailure::SetFailed { id, code: e.code });
-        return Written::Refused;
-    }
-    if create {
-        if let Err(e) = api.create_current(id) {
-            out.failure(UfFailure::NotCreated { id, code: e.code });
-        }
-    }
-    match api.get(id) {
-        Err(e) => {
-            out.failure(UfFailure::Unverified { id, code: e.code });
-            Written::Unknown
-        }
-        Ok(read) => {
-            if same_path(&read, to) {
-                out.done.push(id);
-                out.report
-                    .succeeded
-                    .push(format!("{}: {from} → {to}", id.english_title()));
-            } else {
-                out.failure(UfFailure::Mismatch {
-                    id,
-                    wanted: to.to_string(),
-                    read: read.clone(),
-                });
-            }
-            Written::Read(read)
-        }
-    }
-}
-
-/// Forgets each snapshot whose folder is back at its original (by key),
-/// then saves the store when it differs from `saved` (`StoreNotSaved`).
-pub(super) fn forget_and_save(
-    store: &mut UfBackupStore,
-    saved: &UfBackupStore,
-    after: &[(UfId, String)],
-    opts: &UfOptions,
-    out: &mut UfReport,
-) {
-    let user = opts.user.as_str();
-    for (id, path) in after {
-        if store
-            .original(user, id.key())
-            .is_some_and(|original| same_path(original, path))
-        {
-            store.forget(user, id.key());
-        }
-    }
-    if store != saved {
-        if let Err(e) = save_uf_store(store, &opts.store_path) {
-            out.failure(UfFailure::StoreNotSaved(e));
-        }
     }
 }
 
@@ -415,7 +221,9 @@ pub fn apply_user_folders(
         return out;
     };
 
-    // 3. Fresh reads, the targets, then the probes (ruling R2).
+    // 3. Fresh reads, the targets, then the probes: all six live paths
+    // (an untouched folder's junction counts for overlap), then each target
+    // (ruling R2).
     let Some((live, places)) = read_live(api, &mut out) else {
         return out;
     };
@@ -423,14 +231,11 @@ pub fn apply_user_folders(
     if !out.issues.is_empty() || targets.is_empty() {
         return out;
     }
-    let mut live_facts = BTreeMap::new();
-    let mut facts = BTreeMap::new();
-    for (&id, t) in &targets {
-        if let Some(f) = live.get(&id).and_then(|l| probe_if_local(api, l)) {
-            live_facts.insert(id, f);
-        }
-        facts.insert(id, api.probe(&t.path));
-    }
+    let live_facts = probe_live(api, &live);
+    let facts: BTreeMap<UfId, PathFacts> = targets
+        .iter()
+        .map(|(&id, t)| (id, api.probe(&t.path)))
+        .collect();
 
     // 4. Locks, then the rules; a locked id reports only its lock.
     let pending: BTreeMap<UfId, String> = targets
@@ -496,7 +301,8 @@ mod tests {
     use crate::user_folders::fake::{FakeFolders, UfCall, FAKE_ERROR};
     use crate::user_folders::store::test_support::{fixture, store_path, Fixture, USER};
     use crate::user_folders::{
-        load_uf_store, normalize_path, save_uf_store, PathKind, UfChoice, UfRead, UfRule,
+        english_issue, load_uf_store, normalize_path, save_uf_store, PathKind, UfChoice, UfFailure,
+        UfIssue, UfRead, UfRule,
     };
     use std::cell::RefCell;
     use UfId::*;
@@ -1345,6 +1151,27 @@ mod tests {
             [invalid(Downloads, UfRule::SameAsOther { other: Music })]
         );
         assert!(writes(&h.fake).is_empty());
+    }
+
+    #[test]
+    fn an_untouched_folder_behind_a_junction_is_seen() {
+        // Music, not touched, lives behind a junction to `D:\Data\Music`.
+        let mut h = H::new();
+        h.fake.put(Music, r"D:\Link");
+        h.fake.put_facts(
+            r"D:\Link",
+            path_facts(PathKind::Dir, r"D:\Link", Some(r"\\?\D:\Data\Music")),
+        );
+        h.fake.add_dir(r"D:\Data\Music");
+
+        let r = h.apply(&[pick(Downloads, r"D:\Data\Music")]);
+
+        assert_eq!(
+            r.issues,
+            [invalid(Downloads, UfRule::SameAsOther { other: Music })]
+        );
+        assert!(h.fake.sets().is_empty());
+        assert!(h.f.reg_files().is_empty());
     }
 
     #[test]

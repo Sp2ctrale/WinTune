@@ -95,6 +95,7 @@ impl WinTuneApp {
         let ve_saved = self.ve_store.own_backups(&self.env.user_label).len();
         let rf_saved = self.rf_store.own_backups(&self.env.user_label).len();
         let ak_saved = self.ak_store.own_backups(&self.env.user_label).len();
+        let uf_saved = self.uf_store.own_backups(&self.env.user_label).len();
         vec![
             ModuleSummary {
                 page: ActiveTab::Associations,
@@ -174,6 +175,19 @@ impl WinTuneApp {
                 ),
                 drift: 0,
             },
+            ModuleSummary {
+                page: ActiveTab::UserFolders,
+                icon: kit::Icon::UserFolders,
+                status: tr.t_args(
+                    if tr.is_one(uf_saved) {
+                        "home.user_folders_status_one"
+                    } else {
+                        "home.user_folders_status"
+                    },
+                    &[&uf_saved],
+                ),
+                drift: 0,
+            },
         ]
     }
 
@@ -212,6 +226,7 @@ impl WinTuneApp {
             ActiveTab::VisualEffects => tr.t("nav.visual_effects"),
             ActiveTab::RegionFormats => tr.t("nav.region_formats"),
             ActiveTab::AccessibilityKeys => tr.t("nav.accessibility_keys"),
+            ActiveTab::UserFolders => tr.t("nav.user_folders"),
             _ => tr.t("nav.context_menu"),
         };
         let history = &self.history;
@@ -737,6 +752,50 @@ mod tests {
         app.active_tab = ActiveTab::Home;
         click_text(&mut app, &ctx, &one);
         assert_eq!(app.active_tab, ActiveTab::AccessibilityKeys);
+    }
+
+    #[test]
+    fn the_user_folders_tile_counts_snapshots() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = fx.app(&ctx);
+        app.rule_statuses.clear();
+        app.tweak_statuses.clear();
+        let none = app.tr.t_args("home.user_folders_status", &[&0]);
+        assert_eq!(status_of(&app, ActiveTab::UserFolders), (none, 0));
+        // After the Accessibility keys tile, with its own icon.
+        let summaries = app.module_summaries();
+        let ak = summaries
+            .iter()
+            .position(|s| s.page == ActiveTab::AccessibilityKeys)
+            .unwrap();
+        let uf = summaries
+            .get(ak + 1)
+            .expect("a tile after Accessibility keys");
+        assert_eq!(uf.page, ActiveTab::UserFolders);
+        assert_eq!(uf.icon, kit::Icon::UserFolders);
+
+        for key in ["music", "desktop"] {
+            app.uf_store
+                .record_first("TEST\\user", key, "2026-01-02 03:04:05", r"D:\Old".into());
+        }
+        // Another account's snapshot is not this user's change.
+        app.uf_store
+            .record_first("OTHER\\user", "videos", "x", r"D:\V".into());
+        let expected = app.tr.t_args("home.user_folders_status", &[&2]);
+        assert_eq!(expected, "2 folders changed by WinTune");
+        assert_eq!(
+            status_of(&app, ActiveTab::UserFolders),
+            (expected.clone(), 0)
+        );
+
+        app.uf_store.forget("TEST\\user", "desktop");
+        let one = app.tr.t_args("home.user_folders_status_one", &[&1]);
+        assert_eq!(one, "1 folder changed by WinTune");
+        assert_eq!(status_of(&app, ActiveTab::UserFolders), (one.clone(), 0));
+        app.active_tab = ActiveTab::Home;
+        click_text(&mut app, &ctx, &one);
+        assert_eq!(app.active_tab, ActiveTab::UserFolders);
     }
 
     #[test]

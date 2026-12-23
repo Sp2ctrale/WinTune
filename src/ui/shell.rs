@@ -86,6 +86,7 @@ impl WinTuneApp {
             self.reload_ve_store();
             self.reload_rf_store();
             self.reload_ak_store();
+            self.reload_uf_store();
         }
         if page == ActiveTab::Associations && self.active_tab != page {
             self.request_status_refresh();
@@ -137,6 +138,12 @@ impl WinTuneApp {
         if page == ActiveTab::AccessibilityKeys && self.active_tab != page {
             self.request_ak_scan();
         }
+        if page == ActiveTab::UserFolders && !self.is_busy() {
+            self.reload_uf_store();
+        }
+        if page == ActiveTab::UserFolders && self.active_tab != page {
+            self.request_uf_scan();
+        }
         if self.active_tab != page {
             self.focus_search = false;
             self.close_popups_next_frame = true;
@@ -167,6 +174,7 @@ impl WinTuneApp {
         let visual_effects = tr.t("nav.visual_effects");
         let region_formats = tr.t("nav.region_formats");
         let accessibility_keys = tr.t("nav.accessibility_keys");
+        let user_folders = tr.t("nav.user_folders");
         let icons = tr.t("nav.icons");
         let history = tr.t("nav.history");
         let settings = tr.t("nav.settings");
@@ -215,6 +223,11 @@ impl WinTuneApp {
                         ActiveTab::AccessibilityKeys,
                         kit::Icon::Accessibility,
                         &accessibility_keys,
+                    ),
+                    item(
+                        ActiveTab::UserFolders,
+                        kit::Icon::UserFolders,
+                        &user_folders,
                     ),
                 ],
             },
@@ -413,6 +426,7 @@ mod tests {
             (ActiveTab::VisualEffects, "ve.search"),
             (ActiveTab::RegionFormats, "rf.search"),
             (ActiveTab::AccessibilityKeys, "ak.search"),
+            (ActiveTab::UserFolders, "uf.search"),
             (ActiveTab::Gallery, "icons.search"),
         ] {
             app.open_page(page);
@@ -472,6 +486,7 @@ mod tests {
             "nav.visual_effects",
             "nav.region_formats",
             "nav.accessibility_keys",
+            "nav.user_folders",
             "nav.icons",
             "nav.history",
             "nav.group.customize",
@@ -2143,6 +2158,195 @@ mod tests {
             app.active_tab = ActiveTab::Home;
         }
 
+        // The User folders page, in passes. First a pending pick, an
+        // invalid pick, a missing folder, the three locks (OneDrive, then
+        // under OneDrive's policy, and a network folder), a moved folder
+        // with its snapshot and an open `…` menu, Change… and Apply
+        // hovered; then the policy banner, unreadable then readable with
+        // nothing pending; a search with no match, no scan yet, a scan
+        // whose account is wrong, then unknown.
+        {
+            use crate::i18n::messages::{uf_description, uf_problem, uf_rule, uf_title};
+            use crate::mouse_keyboard::AccountCheck;
+            use crate::user_folders::UfId::*;
+            use crate::user_folders::{
+                account_problem, FoldersApi, PathFacts, PathKind, PolicyState, UfChoice, UfId,
+                UfProblem, UfRule, UfScan, FAKE_ERROR,
+            };
+            let fake = fx.fake_folders();
+            let mut places = fake.places().unwrap();
+            places.onedrive = vec![r"C:\Users\Demo\OneDrive".into()];
+            fake.set_places(Ok(places));
+            let in_onedrive = r"C:\Users\Demo\OneDrive\Pictures";
+            fake.add_dir(in_onedrive);
+            fake.put(Pictures, in_onedrive);
+            fake.put(Music, r"\\srv\m");
+            fake.put(Videos, r"E:\Videos");
+            for dir in [r"D:\Desk", r"D:\Dl"] {
+                fake.add_dir(dir);
+            }
+            fake.put(Desktop, r"D:\Desk");
+            let usb = PathFacts {
+                kind: PathKind::NotProbed,
+                drive: 2,
+                volume_root: None,
+                final_path: None,
+            };
+            fake.put_facts(r"F:\X", usb);
+            app.uf_store.record_first(
+                "TEST\\user",
+                "desktop",
+                "x",
+                r"C:\Users\Demo\Desktop".into(),
+            );
+            app.request_uf_scan();
+            run_until_uf_scanned(&mut app, &ctx);
+            app.set_uf_wanted(Downloads, UfChoice::Folder(r"D:\Dl".into()));
+            app.set_uf_wanted(Documents, UfChoice::Folder(r"F:\X".into()));
+            assert_eq!(app.uf_pending.len(), 2, "{:?}", app.uf_pending);
+            app.active_tab = ActiveTab::UserFolders;
+            let mut texts = Vec::new();
+            let draw = |app: &mut WinTuneApp, texts: &mut Vec<String>| {
+                for _ in 0..3 {
+                    texts.extend(drawn_texts(&frame(app, &ctx, tall_input(vec![]))));
+                }
+            };
+            draw(&mut app, &mut texts);
+            // The `…` menu of Desktop, open: all four entries.
+            let description = uf_description(app.tr, Desktop);
+            let menu = widget_right_of(&mut app, &ctx, &description, kit::OVERFLOW_BUTTON)
+                .expect("no … on the row");
+            click_at(&mut app, &ctx, menu);
+            draw(&mut app, &mut texts);
+            frame(
+                &mut app,
+                &ctx,
+                tall_input(vec![key_press(egui::Key::Escape)]),
+            );
+            // Change… of the OneDrive row and Apply, hovered.
+            let description = uf_description(app.tr, Pictures);
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let row = text_center(&out, &description).expect("Pictures row");
+            let change = text_centers(&out, &app.tr.t("uf.change"))
+                .into_iter()
+                .min_by(|a, b| (a.y - row.y).abs().total_cmp(&(b.y - row.y).abs()))
+                .expect("Change…");
+            texts.extend(hover_texts(&mut app, &ctx, change));
+            let apply = text_center(&out, &app.tr.t("tweaks.apply")).expect("Apply");
+            texts.extend(hover_texts(&mut app, &ctx, apply));
+            let pending = app.uf_pending.len();
+            // OneDrive's policy: the managed pill.
+            let kfm = PolicyState {
+                kfm_block_opt_out: true,
+                ..PolicyState::default()
+            };
+            fake.set_policy(Ok(kfm));
+            app.request_uf_scan();
+            run_until_uf_scanned(&mut app, &ctx);
+            draw(&mut app, &mut texts);
+            // Pass 2: the policy forbids changes, then cannot be read; the
+            // choices go.
+            let blocked = PolicyState {
+                personal_dir_change_disabled: true,
+                ..PolicyState::default()
+            };
+            for policy in [Ok(blocked), Err(FAKE_ERROR)] {
+                fake.set_policy(policy);
+                app.request_uf_scan();
+                run_until_uf_scanned(&mut app, &ctx);
+                draw(&mut app, &mut texts);
+            }
+            // Readable again, nothing pending: Apply hovered.
+            fake.set_policy(Ok(PolicyState::default()));
+            app.request_uf_scan();
+            run_until_uf_scanned(&mut app, &ctx);
+            assert!(app.uf_pending.is_empty(), "{:?}", app.uf_pending);
+            let out = frame(&mut app, &ctx, tall_input(vec![]));
+            let apply = text_center(&out, &app.tr.t("tweaks.apply")).expect("Apply");
+            texts.extend(hover_texts(&mut app, &ctx, apply));
+            // A search nothing matches, then no scan yet.
+            app.uf_search = "nothing like it".into();
+            draw(&mut app, &mut texts);
+            app.uf_search.clear();
+            let scan = app.uf_scan.take().expect("scanned");
+            draw(&mut app, &mut texts);
+            // Another account, then an account check that failed.
+            let wrong = AccountCheck::Different {
+                process: "PC\\Admin".into(),
+                session: "PC\\Ana".into(),
+            };
+            let unknown = AccountCheck::Unknown("no session".into());
+            for account in [wrong.clone(), unknown.clone()] {
+                app.uf_scan = Some(UfScan {
+                    account,
+                    ..scan.clone()
+                });
+                draw(&mut app, &mut texts);
+            }
+            let tr = app.tr;
+            let downloads = r"C:\Users\Demo\Downloads";
+            let mut positive = vec![
+                tr.t("nav.user_folders"),
+                tr.t("uf.subtitle"),
+                tr.t("uf.header_note"),
+                tr.t("uf.section.folders"),
+                tr.t("uf.search"),
+                tr.t("uf.scanning"),
+                tr.t("uf.no_match"),
+                tr.t("uf.change"),
+                tr.t_args("uf.now", &[&downloads]),
+                uf_rule(tr, UfRule::NotFixedDrive),
+                tr.t("uf.files_stay"),
+                tr.t_args("uf.windows_default", &[&r"C:\Users\Demo\Desktop"]),
+                tr.t("uf.open_folder"),
+                tr.t("uf.open_old_folder"),
+                tr.t("tweaks.restore_original"),
+                tr.t("uf.pill.not_applied"),
+                tr.t("uf.pill.missing"),
+                tr.t("uf.pill.managed"),
+                tr.t("uf.pill.onedrive"),
+                tr.t("uf.pill.network"),
+                tr.t_args("uf.note.missing", &[&uf_title(tr, Videos)]),
+                tr.t("uf.note.onedrive"),
+                tr.t("uf.note.network"),
+                tr.t("uf.up_to_date"),
+                tr.t("uf.apply_blocked_invalid"),
+                tr.t("uf.nothing_to_apply"),
+                tr.t("tweaks.discard"),
+                crate::i18n::messages::pending(tr, pending),
+                uf_problem(
+                    tr,
+                    &UfProblem::ManagedByOneDrive {
+                        id: Pictures,
+                        by_policy: false,
+                    },
+                ),
+                uf_problem(tr, &UfProblem::PolicyBlocked),
+                uf_problem(tr, &UfProblem::PolicyUnknown(FAKE_ERROR.code)),
+                uf_problem(tr, &account_problem(&wrong).unwrap()),
+                uf_problem(tr, &account_problem(&unknown).unwrap()),
+            ];
+            positive.extend(UfId::ALL.map(|id| uf_title(tr, id)));
+            positive.retain(|t| !t.is_empty());
+            for drawn in positive {
+                assert!(
+                    texts.iter().any(|t| t.contains(&drawn)),
+                    "{drawn:?} not drawn on User folders: {texts:?}"
+                );
+            }
+            for (key, value) in &english_only {
+                assert!(
+                    !texts.iter().any(|t| t == *value),
+                    "the User folders page draws English-only text {value:?} (key {key})"
+                );
+            }
+            app.uf_scan = Some(scan);
+            app.uf_store = Default::default();
+            app.uf_pending.clear();
+            app.uf_scan_needed = false;
+            app.active_tab = ActiveTab::Home;
+        }
+
         // The History page: saved originals in every group, one opened
         // operation with an error and a `.reg` path, then a broken store.
         app.config.extensions = vec![rule(".a"), rule(".b")];
@@ -2224,6 +2428,15 @@ mod tests {
             },
         );
         ak_entry.time = "2000-01-07 00:00:00".into();
+        let mut uf_entry = crate::history::HistoryEntry::from_report(
+            "User folders",
+            "Apply",
+            &crate::associations::OperationReport {
+                succeeded: vec!["Music".into()],
+                ..Default::default()
+            },
+        );
+        uf_entry.time = "2000-01-08 00:00:00".into();
         app.history = vec![
             entry,
             menu_entry,
@@ -2233,6 +2446,7 @@ mod tests {
             ve_entry,
             rf_entry,
             ak_entry,
+            uf_entry,
         ];
         app.open_page(ActiveTab::History);
         // A changed mouse setting's original (`open_page` reloaded the
@@ -2276,6 +2490,13 @@ mod tests {
             "sticky_shortcut",
             "2026-01-02 03:04:08",
             crate::accessibility_keys::AkValue::Flag(true),
+        );
+        // A user folder's original.
+        app.uf_store.record_first(
+            "TEST\\user",
+            "music",
+            "2026-01-02 03:04:09",
+            r"D:\OldMusic".into(),
         );
         // Same for an environment variable's original.
         app.env_store
@@ -2501,6 +2722,25 @@ mod tests {
             .t_args("ak.original_desc", &[&original, &"2026-01-02 03:04:08"]);
         assert!(texts.contains(&desc), "{desc:?} not drawn on History");
 
+        // The User folders operation and original.
+        let module = app.tr.t("history.module.user_folders");
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("2000-01-08") && t.contains(&module)),
+            "no User folders operation: {texts:?}"
+        );
+        let title = crate::i18n::messages::uf_title(app.tr, crate::user_folders::UfId::Music);
+        assert!(
+            all_groups.contains(&title),
+            "{title:?} (saved original) not drawn"
+        );
+        let desc = app.tr.t_args(
+            "uf.original_desc",
+            &[&r"D:\OldMusic", &"2026-01-02 03:04:09"],
+        );
+        assert!(texts.contains(&desc), "{desc:?} not drawn on History");
+
         // Home: the Startup apps tile, with the counts of the last scan.
         app.active_tab = ActiveTab::Home;
         let mut home = Vec::new();
@@ -2531,6 +2771,8 @@ mod tests {
             app.tr.t_args("home.region_formats_status_one", &[&1]),
             app.tr.t("nav.accessibility_keys"),
             app.tr.t_args("home.accessibility_keys_status_one", &[&1]),
+            app.tr.t("nav.user_folders"),
+            app.tr.t_args("home.user_folders_status_one", &[&1]),
         ] {
             assert!(
                 home.contains(&drawn),

@@ -27,6 +27,7 @@ pub(super) enum OriginalsModule {
     VisualEffects,
     RegionFormats,
     AccessibilityKeys,
+    UserFolders,
     /// A tweak id the catalog no longer knows (e.g. removed in a later
     /// version): listed with its raw id, still restorable.
     Other,
@@ -56,6 +57,7 @@ impl OriginalsModule {
             Self::VisualEffects => tr.t("history.module.visual_effects"),
             Self::RegionFormats => tr.t("history.module.region_formats"),
             Self::AccessibilityKeys => tr.t("history.module.accessibility_keys"),
+            Self::UserFolders => tr.t("history.module.user_folders"),
             Self::Other => tr.t("originals.other"),
         }
     }
@@ -80,6 +82,7 @@ enum RestoreRequest {
     VisualEffects(Vec<String>),
     RegionFormats(Vec<String>),
     AccessibilityKeys(Vec<String>),
+    UserFolders(Vec<String>),
 }
 
 /// A secondary button that, given a reason, is disabled and says why on
@@ -244,6 +247,19 @@ impl WinTuneApp {
                 })
                 .collect();
         }
+        if module == OriginalsModule::UserFolders {
+            // A path is data: shown as saved, never translated.
+            return self
+                .uf_store
+                .own_backups(&self.env.user_label)
+                .into_iter()
+                .map(|(key, backup)| OriginalRow {
+                    key: key.clone(),
+                    title: self.uf_slot_name(key),
+                    description: tr.t_args("uf.original_desc", &[&backup.value, &backup.timestamp]),
+                })
+                .collect();
+        }
         let Some(backups) = self.tweak_store.backups_of(&self.env.user_label) else {
             return Vec::new();
         };
@@ -361,6 +377,7 @@ impl WinTuneApp {
         let ve_reason = self.busy_or_blocked(&self.ve_store_error);
         let rf_reason = self.busy_or_blocked(&self.rf_store_error);
         let ak_reason = self.busy_or_blocked(&self.ak_store_error);
+        let uf_reason = self.busy_or_blocked(&self.uf_store_error);
         let mut request = None;
         let mut shown = 0;
 
@@ -556,6 +573,28 @@ impl WinTuneApp {
                 }
             }
         }
+        match &self.uf_store_error {
+            Some(e) => {
+                let text = tr.t_args("originals.unreadable", &[&messages::load_error(tr, e)]);
+                kit::banner(ui, kit::BannerKind::Error, &text, None);
+                shown += 1;
+            }
+            None => {
+                let rows = self.originals_of(OriginalsModule::UserFolders);
+                if !rows.is_empty() {
+                    shown += 1;
+                    let reason = uf_reason.as_deref();
+                    originals_section(
+                        ui,
+                        tr,
+                        OriginalsModule::UserFolders,
+                        rows,
+                        reason,
+                        &mut request,
+                    );
+                }
+            }
+        }
         if shown == 0 {
             kit::card(ui, |ui| {
                 kit::empty_state(ui, kit::Icon::Restore, &tr.t("originals.empty"), None);
@@ -575,6 +614,7 @@ impl WinTuneApp {
             Some(RestoreRequest::AccessibilityKeys(ids)) => {
                 self.request_restore_accessibility_keys(ids)
             }
+            Some(RestoreRequest::UserFolders(ids)) => self.request_restore_user_folders(ids),
             None => {}
         }
     }
@@ -622,7 +662,12 @@ fn originals_section(
     let is_ve = module == OriginalsModule::VisualEffects;
     let is_rf = module == OriginalsModule::RegionFormats;
     let is_ak = module == OriginalsModule::AccessibilityKeys;
+    let is_uf = module == OriginalsModule::UserFolders;
     let clicked = match (all, one) {
+        (true, _) if is_uf => {
+            RestoreRequest::UserFolders(rows.into_iter().map(|r| r.key).collect())
+        }
+        (false, Some(key)) if is_uf => RestoreRequest::UserFolders(vec![key]),
         (true, _) if is_ak => {
             RestoreRequest::AccessibilityKeys(rows.into_iter().map(|r| r.key).collect())
         }
@@ -2222,6 +2267,153 @@ mod tests {
         app.reload_ak_store();
         let error = app.ak_store_error.clone().expect("store error");
         assert!(ak_rows(&app).is_empty());
+
+        let out = settle(&mut app, &ctx);
+        let banner = app.tr.t_args(
+            "originals.unreadable",
+            &[&messages::load_error(app.tr, &error)],
+        );
+        assert!(
+            drawn_texts(&out).contains(&banner),
+            "{:?}",
+            drawn_texts(&out)
+        );
+    }
+
+    /// `(key, title, description)` of the User folders originals.
+    fn uf_rows(app: &WinTuneApp) -> Vec<(String, String, String)> {
+        app.originals_of(OriginalsModule::UserFolders)
+            .into_iter()
+            .map(|r| (r.key, r.title, r.description))
+            .collect()
+    }
+
+    /// A User folders store on disk with one snapshot, History open.
+    fn saved_uf(fx: &TempIcons, ctx: &egui::Context, key: &str, path: &str) -> WinTuneApp {
+        use crate::user_folders::{save_uf_store, UfBackupStore};
+        let mut app = fx.app(ctx);
+        let mut store = UfBackupStore::default();
+        store.record_first("TEST\\user", key, "2026-01-02 03:04:05", path.into());
+        save_uf_store(&store, &app.env.uf_store_path).unwrap();
+        app.open_page(ActiveTab::History);
+        assert_eq!(app.uf_store_error, None);
+        app
+    }
+
+    #[test]
+    fn a_user_folder_original_is_listed_and_restored() {
+        use crate::user_folders::UfChoice;
+        use crate::user_folders::UfId::Downloads;
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        fx.fake_folders().add_dir(r"D:\Dl");
+        let mut app = fx.app(&ctx);
+        app.request_uf_scan();
+        run_until_uf_scanned(&mut app, &ctx);
+        app.set_uf_wanted(Downloads, UfChoice::Folder(r"D:\Dl".into()));
+        app.start_uf_apply(&ctx);
+        app.resolve_confirm(&ctx, true);
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(fx.fake_folders().value(Downloads), r"D:\Dl");
+        assert!(
+            app.uf_store.original("TEST\\user", "downloads").is_some(),
+            "{}",
+            app.last_notice()
+        );
+        app.open_page(ActiveTab::History);
+
+        let out = settle(&mut app, &ctx);
+        let module = app.tr.t("history.module.user_folders");
+        let m = in_originals(&app, &out, &module).expect("group title drawn");
+        let title = "Downloads";
+        let r = in_originals(&app, &out, title).expect("row drawn");
+        assert!(r.y > m.y);
+        let rows = uf_rows(&app);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let (key, row_title, desc) = &rows[0];
+        assert_eq!(key, "downloads");
+        assert_eq!(row_title, title);
+        assert!(desc.contains(r"C:\Users\Demo\Downloads"), "{desc}");
+        assert!(drawn_texts(&out).contains(desc), "{:?}", drawn_texts(&out));
+
+        let label = restore_label(&app);
+        let at = button_on_row(&mut app, &ctx, title, &label);
+        click_at(&mut app, &ctx, at);
+        assert_eq!(
+            pending(&app),
+            Some(ConfirmAction::RestoreUserFolders(vec![
+                "downloads".to_string()
+            ]))
+        );
+        assert!(!app.is_busy(), "a restore started without confirmation");
+
+        app.resolve_confirm(&ctx, true);
+        run_until_idle(&mut app, &ctx);
+        assert_eq!(
+            fx.fake_folders().value(Downloads),
+            r"C:\Users\Demo\Downloads",
+            "{}",
+            app.last_notice()
+        );
+        assert!(uf_rows(&app).is_empty(), "{:?}", uf_rows(&app));
+        let out = settle(&mut app, &ctx);
+        assert!(in_originals(&app, &out, &module).is_none());
+        assert!(in_originals(&app, &out, title).is_none());
+    }
+
+    #[test]
+    fn an_unknown_user_folder_is_listed_by_its_raw_key() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = saved_uf(&fx, &ctx, "saved_games", r"D:\Games");
+        let rows = uf_rows(&app);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].0, "saved_games");
+        assert_eq!(rows[0].1, "saved_games");
+        assert!(rows[0].2.contains(r"D:\Games"), "{}", rows[0].2);
+
+        let out = settle(&mut app, &ctx);
+        assert!(in_originals(&app, &out, "saved_games").is_some());
+        let label = restore_label(&app);
+        let at = button_on_row(&mut app, &ctx, "saved_games", &label);
+        click_at(&mut app, &ctx, at);
+        assert_eq!(
+            pending(&app),
+            Some(ConfirmAction::RestoreUserFolders(vec![
+                "saved_games".to_string()
+            ]))
+        );
+    }
+
+    #[test]
+    fn restore_all_on_user_folders_passes_every_listed_key() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = saved_uf(&fx, &ctx, "music", r"D:\OldMusic");
+        app.uf_store
+            .record_first("TEST\\user", "desktop", "x", r"D:\OldDesk".into());
+        let module = app.tr.t("history.module.user_folders");
+        let all = restore_all(&app, 2);
+        let at = button_on_row(&mut app, &ctx, &module, &all);
+        click_at(&mut app, &ctx, at);
+        assert_eq!(
+            pending(&app),
+            Some(ConfirmAction::RestoreUserFolders(vec![
+                "desktop".to_string(),
+                "music".to_string(),
+            ]))
+        );
+    }
+
+    #[test]
+    fn an_unreadable_user_folders_store_shows_a_banner() {
+        let fx = TempIcons::new(&[]);
+        let ctx = egui::Context::default();
+        let mut app = saved_uf(&fx, &ctx, "music", r"D:\OldMusic");
+        std::fs::write(&app.env.uf_store_path, "{ broken").unwrap();
+        app.reload_uf_store();
+        let error = app.uf_store_error.clone().expect("store error");
+        assert!(uf_rows(&app).is_empty());
 
         let out = settle(&mut app, &ctx);
         let banner = app.tr.t_args(

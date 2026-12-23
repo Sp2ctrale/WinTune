@@ -1,7 +1,7 @@
 //! The issues a scan, a check or an apply can report, and their English
 //! texts (the UI translates them from the variants).
 
-use super::UfId;
+use super::{UfId, MAX_PATH_UNITS};
 use crate::sysparams::AccountCheck;
 
 /// Why a folder choice is refused (spec 5.2 and 5.3).
@@ -106,7 +106,9 @@ pub fn english_rule(rule: UfRule) -> String {
         UfRule::NetworkPath => "Network paths are not supported".into(),
         UfRule::RelativeComponent => "The path must not contain . or .. parts".into(),
         UfRule::TrailingSpaceOrDot => "A folder name must not end with a space or a dot".into(),
-        UfRule::TooLong => "The path is too long (259 characters at most)".into(),
+        UfRule::TooLong => {
+            format!("The path is too long ({MAX_PATH_UNITS} characters at most)")
+        }
         UfRule::Missing => "The folder does not exist".into(),
         UfRule::NotADirectory => "The path is not a folder".into(),
         UfRule::NotFixedDrive => "The folder must be on a fixed local drive".into(),

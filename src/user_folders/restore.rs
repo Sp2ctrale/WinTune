@@ -3,11 +3,11 @@
 //! (the live path's lock, the stored original), pass 2 checks the survivors
 //! against each other and against the folders that stay where they are.
 //! No snapshot is taken and no `.reg` is written; a snapshot is dropped
-//! only after its readback matched. Reuses the `pub(super)` steps of the
-//! engine.
+//! only after its readback matched. Reuses the `pub(super)` steps shared
+//! with Apply.
 
-use super::engine::{
-    forget_and_save, gate, lock_problem, probe_if_local, read_live, write_and_read_back,
+use super::steps::{
+    forget_and_save, gate, lock_problem, probe_live, read_live, write_and_read_back,
 };
 use super::{
     check_forms, check_overlap, final_forms, lock_of, normalize_path, PathFacts, PathKind,
@@ -91,20 +91,19 @@ pub fn restore_user_folders(
         out.problem(UfProblem::UnknownSetting(key));
     }
 
-    // Pass 1: each id on its own. Refusals are kept per id and reported in
-    // catalog order after pass 2.
+    // Pass 1: the six live paths are probed once (an untouched folder's
+    // junction counts for overlap), then each id on its own. Refusals are
+    // kept per id and reported in catalog order after pass 2.
+    let live_probes = probe_live(api, &live);
     let mut refused: BTreeMap<UfId, UfProblem> = BTreeMap::new();
     let mut survivors: BTreeMap<UfId, Candidate> = BTreeMap::new();
-    let mut live_probes: BTreeMap<UfId, PathFacts> = BTreeMap::new();
     for &id in &wanted {
         let Some(stored) = store.original(user, id.key()) else {
             refused.insert(id, UfProblem::NoOriginal(id.key().to_string()));
             continue;
         };
         let live_path = live.get(&id).map_or("", String::as_str);
-        let live_facts = probe_if_local(api, live_path);
-        let lock = lock_of(id, live_path, live_facts.as_ref(), &places, &policy);
-        live_probes.extend(live_facts.map(|f| (id, f)));
+        let lock = lock_of(id, live_path, live_probes.get(&id), &places, &policy);
         if let Some(lock) = lock {
             refused.insert(id, lock_problem(id, lock));
             continue;
@@ -490,6 +489,29 @@ mod tests {
             [invalid(Downloads, UfRule::SameAsOther { other: Music })]
         );
         assert_eq!(h.sets(), [(Music, r"C:\Users\Demo\Music".to_string())]);
+    }
+
+    #[test]
+    fn an_untouched_folder_behind_a_junction_blocks_a_restore() {
+        // Music, not restored, lives behind a junction to `D:\Data\Music`.
+        let mut h = H::new();
+        h.fake.put(Music, r"D:\Link");
+        h.fake.put_facts(
+            r"D:\Link",
+            dir_facts(r"D:\Link", 3, Some(r"\\?\D:\Data\Music")),
+        );
+        h.fake.put(Downloads, r"D:\X");
+        h.fake.add_dir(r"D:\Data\Music");
+        h.snap("downloads", r"D:\Data\Music");
+
+        let r = h.restore(&["downloads"]);
+
+        assert_eq!(
+            r.issues,
+            [invalid(Downloads, UfRule::SameAsOther { other: Music })]
+        );
+        assert!(!h.fake.calls().iter().any(|c| matches!(c, UfCall::Set(..))));
+        assert_eq!(h.original("downloads"), Some(r"D:\Data\Music"));
     }
 
     #[test]

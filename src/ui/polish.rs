@@ -63,6 +63,7 @@ pub(super) fn search_box_id(tab: ActiveTab) -> Option<egui::Id> {
         ActiveTab::VisualEffects => Some(egui::Id::new("search_visual_effects")),
         ActiveTab::RegionFormats => Some(egui::Id::new("search_region_formats")),
         ActiveTab::AccessibilityKeys => Some(egui::Id::new("search_accessibility_keys")),
+        ActiveTab::UserFolders => Some(egui::Id::new("search_user_folders")),
         ActiveTab::Home | ActiveTab::History | ActiveTab::Settings => None,
     }
 }

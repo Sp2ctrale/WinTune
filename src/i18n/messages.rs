@@ -20,6 +20,9 @@ use crate::region_formats::{
 };
 use crate::startup::{Source, StartupLock, StartupState};
 use crate::tweaks::{CustomReason, TweakGroup};
+use crate::user_folders::{
+    code_text, UfFailure, UfId, UfIssue, UfProblem, UfRead, UfRule, MAX_PATH_UNITS,
+};
 use crate::visual_effects::{EffectId, VeFailure, VeIssue, VeProblem, VeSection};
 
 /// An action bar's count of the changes not applied yet, the same on every
@@ -954,6 +957,141 @@ pub fn ak_issue(tr: Tr, issue: &AkIssue) -> String {
     }
 }
 
+/// The title of a user folder.
+pub fn uf_title(tr: Tr, id: UfId) -> String {
+    tr.t(match id {
+        UfId::Desktop => "uf.title.desktop",
+        UfId::Documents => "uf.title.documents",
+        UfId::Downloads => "uf.title.downloads",
+        UfId::Music => "uf.title.music",
+        UfId::Pictures => "uf.title.pictures",
+        UfId::Videos => "uf.title.videos",
+    })
+}
+
+/// The line under a user folder's title.
+pub fn uf_description(tr: Tr, id: UfId) -> String {
+    tr.t(match id {
+        UfId::Desktop => "uf.desc.desktop",
+        UfId::Documents => "uf.desc.documents",
+        UfId::Downloads => "uf.desc.downloads",
+        UfId::Music => "uf.desc.music",
+        UfId::Pictures => "uf.desc.pictures",
+        UfId::Videos => "uf.desc.videos",
+    })
+}
+
+/// Why a folder choice is refused.
+pub fn uf_rule(tr: Tr, rule: UfRule) -> String {
+    match rule {
+        UfRule::Empty => tr.t("uf.rule.empty"),
+        UfRule::NotAbsolute => tr.t("uf.rule.not_absolute"),
+        UfRule::NetworkPath => tr.t("uf.rule.network_path"),
+        UfRule::RelativeComponent => tr.t("uf.rule.relative_component"),
+        UfRule::TrailingSpaceOrDot => tr.t("uf.rule.trailing_space_or_dot"),
+        UfRule::TooLong => tr.t_args("uf.rule.too_long", &[&MAX_PATH_UNITS]),
+        UfRule::Missing => tr.t("uf.rule.missing"),
+        UfRule::NotADirectory => tr.t("uf.rule.not_a_directory"),
+        UfRule::NotFixedDrive => tr.t("uf.rule.not_fixed_drive"),
+        UfRule::DriveRoot => tr.t("uf.rule.drive_root"),
+        UfRule::SameAsOther { other } => {
+            tr.t_args("uf.rule.same_as_other", &[&uf_title(tr, other)])
+        }
+        UfRule::InsideOther { other } => tr.t_args("uf.rule.inside_other", &[&uf_title(tr, other)]),
+        UfRule::ContainsOther { other } => {
+            tr.t_args("uf.rule.contains_other", &[&uf_title(tr, other)])
+        }
+        UfRule::ProfileRoot => tr.t("uf.rule.profile_root"),
+        UfRule::SystemLocation => tr.t("uf.rule.system_location"),
+        UfRule::InsideOneDrive => tr.t("uf.rule.inside_onedrive"),
+        UfRule::Unreadable(code) => tr.t_args("uf.rule.unreadable", &[&code_text(code)]),
+    }
+}
+
+/// A folder named by its stored key: its title, else the raw key.
+fn uf_key_name(tr: Tr, key: &str) -> String {
+    match UfId::from_key(key) {
+        Some(id) => uf_title(tr, id),
+        None => key.to_string(),
+    }
+}
+
+/// What Windows could not read, as a phrase for `uf.problem.unreadable`.
+fn uf_read(tr: Tr, what: &UfRead) -> String {
+    match what {
+        UfRead::Folder(id) => tr.t_args("uf.read.folder", &[&uf_title(tr, *id)]),
+        UfRead::Default(id) => tr.t_args("uf.read.default", &[&uf_title(tr, *id)]),
+        UfRead::Places => tr.t("uf.read.places"),
+    }
+}
+
+/// Why a user folders Apply or Restore was refused (nothing written).
+pub fn uf_problem(tr: Tr, p: &UfProblem) -> String {
+    match p {
+        UfProblem::Invalid { id, rule } => tr.t_args(
+            "uf.problem.invalid",
+            &[&uf_title(tr, *id), &uf_rule(tr, *rule)],
+        ),
+        UfProblem::UnknownSetting(key) => tr.t_args("uf.problem.unknown", &[&uf_key_name(tr, key)]),
+        UfProblem::Unreadable { what, code } => tr.t_args(
+            "uf.problem.unreadable",
+            &[&uf_read(tr, what), &code_text(*code)],
+        ),
+        UfProblem::WrongAccount { process, session } => {
+            tr.t_args("uf.problem.wrong_account", &[process, session])
+        }
+        UfProblem::AccountUnknown(why) => tr.t_args("uf.problem.account_unknown", &[why]),
+        UfProblem::PolicyUnknown(code) => {
+            tr.t_args("uf.problem.policy_unknown", &[&code_text(*code)])
+        }
+        UfProblem::PolicyBlocked => tr.t("uf.problem.policy_blocked"),
+        UfProblem::ManagedByOneDrive { id, by_policy } => tr.t_args(
+            if *by_policy {
+                "uf.problem.managed_policy"
+            } else {
+                "uf.problem.managed_onedrive"
+            },
+            &[&uf_title(tr, *id)],
+        ),
+        UfProblem::ManagedNetwork { id } => {
+            tr.t_args("uf.problem.managed_network", &[&uf_title(tr, *id)])
+        }
+        UfProblem::NotSaved(why) => tr.t_args("uf.problem.not_saved", &[why]),
+        UfProblem::NoOriginal(key) => tr.t_args("uf.problem.no_original", &[&uf_key_name(tr, key)]),
+        UfProblem::OriginalMissing { id, path } => {
+            tr.t_args("uf.problem.original_missing", &[&uf_title(tr, *id), path])
+        }
+    }
+}
+
+/// What went wrong in a user folders job after a write started.
+pub fn uf_failure(tr: Tr, f: &UfFailure) -> String {
+    match f {
+        UfFailure::SetFailed { id, code } => {
+            tr.t_args("uf.failure.set", &[&uf_title(tr, *id), &code_text(*code)])
+        }
+        UfFailure::NotCreated { id, code } => tr.t_args(
+            "uf.failure.not_created",
+            &[&uf_title(tr, *id), &code_text(*code)],
+        ),
+        UfFailure::Unverified { id, code } => tr.t_args(
+            "uf.failure.unverified",
+            &[&uf_title(tr, *id), &code_text(*code)],
+        ),
+        UfFailure::Mismatch { id, wanted, read } => {
+            tr.t_args("uf.failure.mismatch", &[&uf_title(tr, *id), read, wanted])
+        }
+        UfFailure::StoreNotSaved(why) => tr.t_args("uf.failure.store", &[why]),
+    }
+}
+
+pub fn uf_issue(tr: Tr, issue: &UfIssue) -> String {
+    match issue {
+        UfIssue::Problem(p) => uf_problem(tr, p),
+        UfIssue::Failure(f) => uf_failure(tr, f),
+    }
+}
+
 /// The pill of an entry: its state in the registry.
 pub fn entry_status(tr: Tr, s: &EntryStatus) -> String {
     match s {
@@ -1047,6 +1185,7 @@ pub fn history_module(tr: Tr, stored: &str) -> String {
         "Visual effects" => tr.t("history.module.visual_effects"),
         "Region formats" => tr.t("history.module.region_formats"),
         "Accessibility keys" => tr.t("history.module.accessibility_keys"),
+        "User folders" => tr.t("history.module.user_folders"),
         other => other.to_string(),
     }
 }

@@ -412,10 +412,39 @@ pub struct PakStats {
     pub bytes_after: u64,
 }
 
-/// Compresses every `.ico` of `source_folder` into a single pack.
-/// `progress(done, total)` is called as icons are processed. The pack is
-/// written to a temporary file then renamed, so a failure never leaves a
-/// truncated pack behind.
+/// The icons already in the pack at `pak_path`, as stored (compressed).
+/// No file gives an empty list. A file that cannot be read in full is an
+/// error, so a build never replaces a pack it could not keep.
+fn installed_pak_icons(pak_path: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let cannot_keep = |why: String| {
+        format!("The existing {pak_path} cannot be read ({why}). Move it away to build a new pack.")
+    };
+    // Only "no such file" means there is no pack: any other error (access
+    // denied, a folder in the way) must not let a build replace it.
+    match fs::metadata(pak_path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(cannot_keep(e.to_string())),
+        Ok(_) => {}
+    }
+    let mut lib = IconLibrary::default();
+    lib.load_pak(pak_path).map_err(cannot_keep)?;
+    let mut icons = Vec::with_capacity(lib.names.len());
+    for name in &lib.names {
+        let bytes = lib
+            .get_icon_bytes(name)
+            .ok_or_else(|| cannot_keep(format!("icon {name} is damaged")))?;
+        icons.push((name.clone(), bytes));
+    }
+    Ok(icons)
+}
+
+/// Compresses every `.ico` of `source_folder` into a single pack, keeping
+/// the icons of the pack already at `pak_output_path` that the folder does
+/// not have (a folder icon replaces the pack icon of the same name, case
+/// ignored). So a downloaded pack plus a few icons of your own gives both.
+/// `progress(done, total)` is called as the folder's icons are processed.
+/// The pack is written to a temporary file then renamed, so a failure never
+/// leaves a truncated pack behind.
 pub fn build_compressed_pak(
     source_folder: &str,
     pak_output_path: &str,
@@ -434,6 +463,7 @@ pub fn build_compressed_pak(
         }
     }
     raw_files.sort_by(|a, b| a.0.cmp(&b.0));
+    let installed = installed_pak_icons(pak_output_path)?;
 
     let mut compressed_blobs = Vec::new();
     let mut total_before = 0u64;
@@ -450,6 +480,19 @@ pub fn build_compressed_pak(
         }
         progress(i + 1, total);
     }
+
+    let from_folder: HashSet<String> = compressed_blobs
+        .iter()
+        .map(|(name, _)| name.to_lowercase())
+        .collect();
+    for (name, blob) in installed {
+        if !from_folder.contains(&name.to_lowercase()) {
+            total_before += blob.len() as u64;
+            total_after += blob.len() as u64;
+            compressed_blobs.push((name, blob));
+        }
+    }
+    compressed_blobs.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut temp_entries = Vec::new();
     let mut current_rel_offset = 0u64;
@@ -649,6 +692,78 @@ mod tests {
 
         assert_eq!(lib.names(), ["rust".to_string(), "zig".to_string()]);
         assert!(lib.get_icon_bytes("zig").is_some());
+    }
+
+    /// A second icon folder next to `src`, with the given icons.
+    fn other_folder(fx: &IconFixture, names: &[(&str, usize)]) -> String {
+        let dir = fx.dir.join("other");
+        fs::create_dir_all(&dir).unwrap();
+        for (name, seed) in names {
+            IconFixture::write_icon(&dir.join(format!("{}.ico", name)), *seed);
+        }
+        dir.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn building_keeps_the_icons_of_the_installed_pack() {
+        let fx = IconFixture::new(&["rust", "python"]);
+        build_compressed_pak(&fx.src(), &fx.pak(), &no_progress).unwrap();
+        let mine = other_folder(&fx, &[("zig", 3)]);
+
+        let stats = build_compressed_pak(&mine, &fx.pak(), &no_progress).unwrap();
+
+        let lib = IconLibrary::load(&fx.empty(), &fx.pak());
+        assert_eq!(lib.names(), ["python", "rust", "zig"].map(String::from));
+        assert_eq!(stats.count, 3);
+        for name in lib.names() {
+            let bytes = lib.get_icon_bytes(name).unwrap();
+            assert_eq!(
+                ico::IconDir::read(Cursor::new(bytes))
+                    .unwrap()
+                    .entries()
+                    .len(),
+                3
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_icon_replaces_the_pack_icon_of_the_same_name() {
+        let fx = IconFixture::new(&["rust"]);
+        build_compressed_pak(&fx.src(), &fx.pak(), &no_progress).unwrap();
+        let old = IconLibrary::load(&fx.empty(), &fx.pak())
+            .get_icon_bytes("rust")
+            .unwrap();
+        let mine = other_folder(&fx, &[("Rust", 5)]);
+
+        build_compressed_pak(&mine, &fx.pak(), &no_progress).unwrap();
+
+        let lib = IconLibrary::load(&fx.empty(), &fx.pak());
+        assert_eq!(lib.names(), ["Rust".to_string()]);
+        assert_ne!(lib.get_icon_bytes("Rust").unwrap(), old);
+    }
+
+    #[test]
+    fn a_folder_in_place_of_the_pack_is_not_replaced() {
+        let fx = IconFixture::new(&["rust"]);
+        fs::create_dir_all(fx.dir.join("gallery.pak")).unwrap();
+
+        let built = build_compressed_pak(&fx.src(), &fx.pak(), &no_progress);
+
+        assert!(built.is_err(), "{:?}", built);
+        assert!(fx.dir.join("gallery.pak").is_dir());
+    }
+
+    #[test]
+    fn building_over_a_damaged_pack_refuses_and_leaves_it_alone() {
+        let fx = IconFixture::new(&["rust"]);
+        let damaged = b"ICOP\x05\x00\x00\x00\x00\x00\x00\x00{oops".to_vec();
+        fs::write(fx.pak(), &damaged).unwrap();
+
+        let built = build_compressed_pak(&fx.src(), &fx.pak(), &no_progress);
+
+        assert!(built.is_err(), "{:?}", built);
+        assert_eq!(fs::read(fx.pak()).unwrap(), damaged);
     }
 
     #[test]

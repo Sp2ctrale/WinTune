@@ -100,11 +100,14 @@ The pack is enough: choosing an icon for a file type takes it from the pack,
 so the `.ico` files are not needed. Your own `.ico` files can be added with
 **Import .ico** on the Icons page; they show next to the pack's icons.
 
-**Build icon pack** rebuilds `gallery.pak` from the icon folder set in
-Settings, and from that folder only. With the downloaded pack and only a few
-icons of your own in the folder, it replaces the 1192 icons with yours. Keep a
-copy of the downloaded `gallery.pak`, or use Build only when the folder holds
-every icon you want.
+**Build icon pack** adds the icons of the folder set in Settings to
+`gallery.pak` and keeps the icons already in it, so the downloaded icons stay.
+An icon of the folder replaces the pack's icon of the same name. If the
+existing pack cannot be read, Build refuses and leaves it alone: move it away
+to start a new pack. To remove icons from the pack, delete `gallery.pak` and
+build again from a folder that holds the icons you want. (In v0.2.0, Build
+still rebuilds from the folder only and replaces the downloaded icons: keep a
+copy of `gallery.pak` there.)
 
 ## What it changes
 

@@ -56,6 +56,8 @@ forced light or dark).
 - [ARCHITECTURE.md](ARCHITECTURE.md): layers, stores, safety model and UI.
 - [CONTRIBUTING.md](CONTRIBUTING.md): checks, the sandbox rule for tests, and
   how to add a tweak or a module.
+- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md): where the icon gallery
+  comes from, and its licence.
 
 ## Requirements
 
@@ -78,6 +80,31 @@ The tests that touch the registry run in a throw-away sandbox under
 `WinTuneTest` key itself stays, so parallel tests never race on it). They never touch
 `HKLM`, and they do not need elevation, because the administrator manifest is
 embedded only into the `WinTune` binary and not into the test harness.
+
+## Icon gallery
+
+The **Icons** page and the icon picker of File associations show an icon
+gallery: 1192 file and folder icons from
+[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
+(MIT licence, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)), converted
+to `.ico`. They come as one file, `gallery.pak` (about 50 MB), on the
+[releases page](https://github.com/Sp2ctrale/WinTune/releases), not in the
+repository.
+
+1. Download `gallery.pak` and `gallery.pak.sha256` from the latest release.
+2. Check the file: `Get-FileHash gallery.pak -Algorithm SHA256` must print the
+   hash in `gallery.pak.sha256`.
+3. Copy it to `%ProgramData%\Wintune\gallery.pak`, then start WinTune.
+
+The pack is enough: choosing an icon for a file type takes it from the pack,
+so the `.ico` files are not needed. Your own `.ico` files can be added with
+**Import .ico** on the Icons page; they show next to the pack's icons.
+
+**Build icon pack** rebuilds `gallery.pak` from the icon folder set in
+Settings, and from that folder only. With the downloaded pack and only a few
+icons of your own in the folder, it replaces the 1192 icons with yours. Keep a
+copy of the downloaded `gallery.pak`, or use Build only when the folder holds
+every icon you want.
 
 ## What it changes
 
@@ -661,7 +688,7 @@ Everything lives in `%ProgramData%\Wintune`:
 | `user-folders-backups.json` | The path each User folder had before WinTune changed it, per user |
 | `history.jsonl` | One line per operation (apply, rollback, restore), shown by the **History** page |
 | `reg-backups\*.reg` | `.reg` safety net written before each apply |
-| `gallery.pak` | Optional compressed icon pack, built from the icon folder |
+| `gallery.pak` | Optional compressed icon pack: downloaded from a release (see "Icon gallery") or built from the icon folder |
 
 Icons used by associations are copied to `%ProgramData%\ico`.
 
@@ -734,6 +761,10 @@ as `v0.3.0` is pushed:
    clippy and the tests, and builds the release binary. It creates a **draft**
    GitHub release with `WinTune.exe` and its SHA-256.
 4. Review the draft on GitHub and publish it.
+5. Attach the icon gallery by hand (it is not in the repository, so the
+   workflow cannot build it): `gallery.pak`, `gallery.pak.sha256` and
+   `THIRD-PARTY-NOTICES.md`, with
+   `gh release upload v0.3.0 gallery.pak gallery.pak.sha256 THIRD-PARTY-NOTICES.md`.
 
 The binary is not code-signed yet, so SmartScreen may warn on first launch.
 
